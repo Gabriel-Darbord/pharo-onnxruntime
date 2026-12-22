@@ -79,7 +79,7 @@ ORTLibrary class >> find [
 		ifPresent: [ :given | ^ self libraryAt: given asFileReference chosenBy: 'the environment variable ' , self variableName ].
 	self directories do: [ :directory | (self fileIn: directory) ifNotNil: [ :file | ^ self on: file ] ].
 	ORTLibraryNotFoundError signal: ('There is no ONNX Runtime library in: {1}. {2}' format: {
-				 (self directories collect: [ :each | each fullName ] as: Array) asCommaString.
+				 (', ' join: (self directories collect: [ :each | each fullName ])).
 				 self advice })
 ]
 

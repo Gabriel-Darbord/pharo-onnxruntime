@@ -65,7 +65,7 @@ ORTDownloader >> archive [
 					   format: {
 							   self class version.
 							   target.
-							   self class archives keys sorted asCommaString }) ]
+							   (', ' join: self class archives keys sorted) }) ]
 ]
 
 { #category : 'accessing' }
