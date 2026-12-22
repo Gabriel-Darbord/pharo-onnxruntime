@@ -1,0 +1,92 @@
+# Development
+
+## Packages
+
+| Package | Group | What it holds |
+| --- | --- | --- |
+| `ONNXRuntime` | `Core` | the binding |
+| `ONNXRuntime-Examples` | `Examples` | the model of the example |
+| `ONNXRuntime-Development` | `Development` | what reads the C header |
+| `ONNXRuntime-Tests` | `Tests` | the tests |
+
+The group `default` is `Core` and `Examples`. The group `all` is everything.
+
+The tags of `ONNXRuntime` go from the C API to what the user sees:
+
+- `Native`: the function table, the library, and `ORTHandle`, which owns one
+  native object.
+- `Tensors`: `ORTTensor` and the element types.
+- `Sessions`: `ORTSession` and what describes a model.
+- `Errors`.
+
+## The function table
+
+The C API is a struct of function pointers. The binding calls a function by its
+name, and needs its position in the struct. No position is written by hand:
+`ORTHeaderReader` reads the header `onnxruntime_c_api.h` of the release and writes
+the methods of `ORTApiDeclarations`.
+
+To do it again, take the directory `include` that `ORTDownloader` unpacks:
+
+```smalltalk
+(ORTHeaderReader readDirectory: ORTDownloader defaultDirectory / 'include') install.
+```
+
+`ORTFunctionTableTest` compares the positions with what a small C program says. The
+test writes this program and compiles it with the same header, so it needs a C
+compiler. Another test checks the SHA-256 of the header.
+
+## A new release of ONNX Runtime
+
+1. In `ORTDownloader`, change the version, and the names and the SHA-256 of the
+   archives.
+2. Download it and generate the declarations again, as above.
+3. In the scripts, change the versions of `onnxruntime` and of `onnx`, then make
+   the lock files again with `uv lock --script`.
+4. Run the tests with the [operator cases](operator-cases.md). A new element type
+   appears there as a difference.
+5. Copy the new list to `docs/operator-cases-list.md`.
+
+## Tests
+
+```smalltalk
+Metacello new
+	baseline: 'ONNXRuntime';
+	repository: 'tonel:///path/to/pharo-onnxruntime/src';
+	load: #( 'all' ).
+```
+
+A test that needs something absent is skipped and says why. When the environment
+variable `CI` is set, it fails instead.
+
+| Environment variable | Meaning |
+| --- | --- |
+| `ONNXRUNTIME_LIBRARY` | where the library is |
+| `ONNXRUNTIME_DOWNLOAD` | when set, the first test that needs the library downloads it |
+| `ONNXRUNTIME_CASES` | where the operator cases are |
+| `ONNXRUNTIME_REPORT` | the file where the list of the operator cases is written |
+
+A test cannot save the image and start it again. A script does it, on a copy of an
+image that holds the tests:
+
+```sh
+scripts/check_restart.sh /path/to/vm /path/to/Pharo.image
+```
+
+## Scripts
+
+They have their versions pinned, and run with
+[uv](https://docs.astral.sh/uv/): `uv run --locked --script <script>`.
+
+| Script | What it makes |
+| --- | --- |
+| `scripts/operator_cases.py` | the operator cases, with what Python gives |
+| `scripts/test_models.py` | the small models of `ORTTestModels`: it prints the name and the bytes of each one, in Base64 |
+| `examples/iris/iris.py` | the model of the example |
+
+## Continuous integration
+
+`ci.yml` runs the tests, the operator cases and the restart on each version of
+Pharo. `optional.yml` does the same on the development version of Pharo, which can
+break for reasons that are not in this project: a failure there stops no merge.
+Both skip their jobs when a change touches only documentation.

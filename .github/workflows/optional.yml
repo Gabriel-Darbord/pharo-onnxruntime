@@ -1,0 +1,31 @@
+name: Optional CI
+
+# The jobs no merge waits for: Pharo 15, the development version, which can
+# break from upstream. They run on the same changes as CI and show on the pull
+# request, but no gate reads them.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.pharo == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        smalltalk: [ Pharo64-15 ]
+    name: ${{ matrix.smalltalk }}
+    uses: ./.github/workflows/test.yml
+    with:
+      smalltalk: ${{ matrix.smalltalk }}
+      optional: true
