@@ -63,6 +63,31 @@ ORTLibraryTest >> testAnotherLibraryLeavesTheOldRuntimeAlone [
 ]
 
 { #category : 'tests' }
+ORTLibraryTest >> testAnotherLibraryLeavesTheOldSessionsAlone [
+	"A session goes on with the library that opened it, which also makes the tensors that the user does not see."
+
+	| file input |
+	file := self needLibrary library file.
+	input := { ('x' -> #( 1 2 )) }.
+	ORTSession onBytes: ORTTestModels defaultInput do: [ :session |
+			ORTTensor from: #( 1 2 ) type: #float do: [ :tensor |
+					ORTLibrary path: file.
+					self assert: ((session evaluate: input) at: 'y') equals: #( 12.0 24.0 ).
+					(session run: { ('x' -> tensor) }) do: [ :each |
+							self assert: each values equals: #( 12.0 24.0 ).
+							each close ].
+					ORTTensor from: #( 1 2 ) type: #float do: [ :new |
+							self
+								should: [ session run: { ('x' -> new) } ]
+								raise: ORTInvalidTensorError
+								whoseDescriptionIncludes: 'another library'
+								description: 'A tensor of the new library is refused' ].
+					ORTSession
+						onBytes: ORTTestModels defaultInput
+						do: [ :new | self assert: ((new evaluate: input) at: 'y') equals: #( 12.0 24.0 ) ] ] ]
+]
+
+{ #category : 'tests' }
 ORTLibraryTest >> testFileThatIsNoLibrary [
 
 	| file |

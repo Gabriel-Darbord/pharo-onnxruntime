@@ -79,16 +79,7 @@ ORTTensor class >> flatten: anObject from: aDepth in: aShape to: aCollection [
 ORTTensor class >> from: anObject type: aSymbol [
 	"A tensor that has the shape of nested arrays, or of a single value. A string is a value."
 
-	| shape values |
-	shape := OrderedCollection new.
-	values := OrderedCollection new.
-	self shapeOf: anObject to: shape.
-	self
-		flatten: anObject
-		from: 1
-		in: shape
-		to: values.
-	^ self fromArray: values shape: shape asArray type: aSymbol
+	^ self from: anObject type: aSymbol in: ORTRuntime current
 ]
 
 { #category : 'instance creation' }
@@ -98,9 +89,46 @@ ORTTensor class >> from: anObject type: aSymbol do: aBlock [
 	^ (self from: anObject type: aSymbol) closeAfter: aBlock
 ]
 
+{ #category : 'private' }
+ORTTensor class >> from: anObject type: aSymbol in: aRuntime [
+	"The same in the memory of this runtime, which may not be the current one: a session goes on with the library that opened it."
+
+	| shape values |
+	shape := OrderedCollection new.
+	values := OrderedCollection new.
+	self shapeOf: anObject to: shape.
+	self
+		flatten: anObject
+		from: 1
+		in: shape
+		to: values.
+	^ self
+		  fromArray: values
+		  shape: shape asArray
+		  type: aSymbol
+		  in: aRuntime
+]
+
 { #category : 'instance creation' }
 ORTTensor class >> fromArray: aCollection shape: aShape type: aSymbol [
 	"A tensor with these elements, in row-major order."
+
+	^ self
+		  fromArray: aCollection
+		  shape: aShape
+		  type: aSymbol
+		  in: ORTRuntime current
+]
+
+{ #category : 'instance creation' }
+ORTTensor class >> fromArray: aCollection shape: aShape type: aSymbol do: aBlock [
+	"Evaluate the block with a tensor that is closed afterwards."
+
+	^ (self fromArray: aCollection shape: aShape type: aSymbol) closeAfter: aBlock
+]
+
+{ #category : 'private' }
+ORTTensor class >> fromArray: aCollection shape: aShape type: aSymbol in: aRuntime [
 
 	| type |
 	type := ORTElementType named: aSymbol.
@@ -109,15 +137,11 @@ ORTTensor class >> fromArray: aCollection shape: aShape type: aSymbol [
 				('The elements of a tensor must be in an array, not in {1}.' format: { (aCollection printStringLimitedTo: 100) }) ].
 	self checkShape: aShape count: aCollection size.
 	^ self new
-		  type: type shape: aShape content: (type encode: aCollection);
+		  type: type
+		  shape: aShape
+		  content: (type encode: aCollection)
+		  in: aRuntime;
 		  yourself
-]
-
-{ #category : 'instance creation' }
-ORTTensor class >> fromArray: aCollection shape: aShape type: aSymbol do: aBlock [
-	"Evaluate the block with a tensor that is closed afterwards."
-
-	^ (self fromArray: aCollection shape: aShape type: aSymbol) closeAfter: aBlock
 ]
 
 { #category : 'instance creation' }
@@ -136,7 +160,10 @@ ORTTensor class >> fromBytes: aByteArray shape: aShape type: aSymbol [
 						 expected.
 						 aByteArray size }) ].
 	^ self new
-		  type: type shape: aShape content: aByteArray;
+		  type: type
+		  shape: aShape
+		  content: aByteArray
+		  in: ORTRuntime current;
 		  yourself
 ]
 
@@ -320,18 +347,16 @@ ORTTensor >> type [
 ]
 
 { #category : 'initialization' }
-ORTTensor >> type: anElementType shape: aShape content: anObject [
+ORTTensor >> type: anElementType shape: aShape content: anObject in: aRuntime [
 	"Make the native tensor with what #encode: of the type answered, and release it when it cannot be filled. The shape is copied: the caller may change its own."
 
-	| runtime |
 	type := anElementType.
 	shape := Array withAll: aShape.
-	runtime := ORTRuntime current.
-	runtime critical: [
+	aRuntime critical: [
 			| address |
-			address := self allocateIn: runtime.
-			[ type fill: address with: anObject of: runtime ] ifCurtailed: [ runtime call: 'ReleaseValue' with: { address } ].
-			self own: address of: runtime ]
+			address := self allocateIn: aRuntime.
+			[ type fill: address with: anObject of: aRuntime ] ifCurtailed: [ aRuntime call: 'ReleaseValue' with: { address } ].
+			self own: address of: aRuntime ]
 ]
 
 { #category : 'accessing' }

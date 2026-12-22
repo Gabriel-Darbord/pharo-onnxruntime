@@ -144,13 +144,15 @@ ORTSession >> evaluate: aDictionary [
 
 { #category : 'running' }
 ORTSession >> evaluate: aDictionary outputs: names [
+	"The tensors are made with the library that opened me, which may no longer be the current one."
 
-	| tensors |
+	| tensors runtime |
+	runtime := self withAddress: [ :address :mine | mine ].
 	tensors := Dictionary new.
 	^ [
 		  | results |
 		  aDictionary asDictionary keysAndValuesDo: [ :name :values |
-			  tensors at: name put: (ORTTensor from: values type: (self inputNamed: name) type) ].
+			  tensors at: name put: (ORTTensor from: values type: (self inputNamed: name) type in: runtime) ].
 		  results := self run: tensors outputs: names.
 		  [ results collect: [ :each | each asNestedArray ] ] ensure: [ results do: [ :each | each close ] ] ] ensure: [
 		  tensors do: [ :each | each close ] ]
