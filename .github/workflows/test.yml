@@ -46,10 +46,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 20
       - name: Save the image with an open session, and start it again
-        run: |
-          source "$(dirname "$(readlink -f "$(command -v smalltalkci)")")/env_vars"
-          scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
-        shell: bash
+        run: scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
         timeout-minutes: 5
       - name: Show what happened to each operator case
         if: ${{ !cancelled() }}

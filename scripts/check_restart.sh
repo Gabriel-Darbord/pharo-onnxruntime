@@ -17,5 +17,5 @@ cd "$directory"
 trap 'rm -f "$copy.image" "$copy.changes"' EXIT
 cp "$name.image" "$copy.image"
 cp "$name.changes" "$copy.changes"
-"$vm" "$copy.image" --no-default-preferences eval --save "ORTRestartCheck prepare"
-"$vm" "$copy.image" --no-default-preferences eval "ORTRestartCheck verify"
+"$vm" --headless "$copy.image" --no-default-preferences eval --save "ORTRestartCheck prepare"
+"$vm" --headless "$copy.image" --no-default-preferences eval "ORTRestartCheck verify"
