@@ -72,6 +72,10 @@ ORTSession onBytes: ORTIris model do: [ :session |
 
 [Limits](docs/limits.md) gives the details.
 
+To train a network, or to run one that is written in Pharo itself, look at
+[Rudesheim Neural Network](https://github.com/devid-rudesheim/NeuralNetwork-Rudesheim-Pharo).
+It also imports ONNX files, for the kinds of layers that it implements.
+
 ## Documentation
 
 - [Finding the library](docs/library.md): where it is looked for, the download,
