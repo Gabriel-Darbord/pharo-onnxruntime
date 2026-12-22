@@ -38,6 +38,20 @@ ORTTestCase >> needLibrary [
 ]
 
 { #category : 'running' }
+ORTTestCase >> needRepositoryFile: aPath [
+	"Answer a file of my repository, or skip the test when no checkout is known: the one of the continuous integration server, or the one that Iceberg has."
+
+	| directories |
+	directories := OrderedCollection new.
+	OSEnvironment current at: 'GITHUB_WORKSPACE' ifPresent: [ :path | directories add: path asFileReference ].
+	IceRepository registry do: [ :each | each location ifNotNil: [ :location | directories add: location ] ].
+	^ directories
+		  detect: [ :each | (each / aPath) exists ]
+		  ifFound: [ :directory | directory / aPath ]
+		  ifNone: [ self skipFor: 'No checkout of the repository holds ' , aPath ]
+]
+
+{ #category : 'running' }
 ORTTestCase >> skipFor: aReason [
 
 	self isOnContinuousIntegration ifTrue: [ self fail: aReason ].

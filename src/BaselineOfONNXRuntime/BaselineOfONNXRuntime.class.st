@@ -28,12 +28,14 @@ BaselineOfONNXRuntime >> baseline: spec [
 	spec for: #common do: [
 			spec
 				package: 'ONNXRuntime';
+				package: 'ONNXRuntime-Examples' with: [ spec requires: #( 'ONNXRuntime' ) ];
 				package: 'ONNXRuntime-Development' with: [ spec requires: #( 'ONNXRuntime' ) ];
-				package: 'ONNXRuntime-Tests' with: [ spec requires: #( 'ONNXRuntime' 'ONNXRuntime-Development' ) ].
+				package: 'ONNXRuntime-Tests' with: [ spec requires: #( 'ONNXRuntime' 'ONNXRuntime-Examples' 'ONNXRuntime-Development' ) ].
 			spec
 				group: 'Core' with: #( 'ONNXRuntime' );
+				group: 'Examples' with: #( 'Core' 'ONNXRuntime-Examples' );
 				group: 'Development' with: #( 'Core' 'ONNXRuntime-Development' );
 				group: 'Tests' with: #( 'default' 'Development' 'ONNXRuntime-Tests' );
-				group: 'default' with: #( 'Core' );
+				group: 'default' with: #( 'Core' 'Examples' );
 				group: 'all' with: #( 'default' 'Development' 'Tests' ) ]
 ]
