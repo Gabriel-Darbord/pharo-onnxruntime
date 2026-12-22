@@ -78,7 +78,7 @@ ORTSmallFloatType >> bitsOf: aValue [
 
 	| float magnitude |
 	aValue isNumber ifFalse: [ self refuse: aValue ].
-	float := aValue asFloat.
+	float := self floatToRoundFrom: aValue.
 	float isNaN ifTrue: [ ^ nan ifNil: [ self refuse: aValue ] ].
 	float isFinite ifFalse: [ ^ self infinityFrom: aValue ].
 	magnitude := self magnitudeOf: float abs.

@@ -173,6 +173,20 @@ ORTElementType >> fill: anAddress with: bytes of: aRuntime [
 	LibC memCopy: bytes tfPointerAddress to: (self dataOf: anAddress of: aRuntime) size: size
 ]
 
+{ #category : 'private' }
+ORTElementType >> floatToRoundFrom: aNumber [
+	"A Float that rounds to a shorter type as the exact number does. The Float nearest to a number may be in the middle between two shorter values when the number itself is not. A Float whose last bit is 1 is never there, so I take the neighbour that has one."
+
+	| float exact |
+	float := aNumber asFloat.
+	(aNumber isFloat or: [ float isFinite not or: [ float asIEEE64BitWord odd ] ]) ifTrue: [ ^ float ].
+	exact := float asTrueFraction.
+	exact = aNumber ifTrue: [ ^ float ].
+	^ exact < aNumber
+		  ifTrue: [ float successor ]
+		  ifFalse: [ float predecessor ]
+]
+
 { #category : 'accessing' }
 ORTElementType >> name [
 

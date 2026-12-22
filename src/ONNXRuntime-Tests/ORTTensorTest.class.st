@@ -32,6 +32,41 @@ ORTTensorTest >> testBytes [
 ]
 
 { #category : 'tests' }
+ORTTensorTest >> testBytesThatAreNoByteArray [
+	"Each of them would be read where its elements are not: the null address would end the VM."
+
+	{
+		(WordArray new: 4 withAll: 7).
+		(Array new: 4 withAll: 7).
+		(OrderedCollection new: 4 withAll: 7).
+		'abcd'.
+		nil } do: [ :bytes |
+			self
+				should: [ ORTTensor fromBytes: bytes shape: #( 4 ) type: #uint8 ]
+				raise: ORTInvalidTensorError
+				whoseDescriptionIncludes: 'must be a ByteArray'
+				description: 'It says what is needed' ].
+	self
+		should: [ ORTTensor fromBytes: ExternalAddress null shape: { ExternalAddress wordSize } type: #uint8 ]
+		raise: ORTInvalidTensorError
+]
+
+{ #category : 'tests' }
+ORTTensorTest >> testElementsWithoutAnOrder [
+
+	{
+		#( 1 2 ) asSet.
+		{ (1 -> 2) } asDictionary.
+		'ab'.
+		3.
+		nil } do: [ :elements |
+			self should: [ ORTTensor fromArray: elements shape: #( 2 ) type: #int32 ] raise: ORTInvalidTensorError.
+			self should: [ ORTTensor fromArray: elements shape: #( 0 ) type: #int32 ] raise: ORTInvalidTensorError ].
+	self should: [ ORTTensor from: #( 1 2 ) asSet type: #int32 ] raise: ORTInvalidTensorError.
+	self should: [ ORTTensor fromArray: #( 1 2 ) shape: #( 2 1 ) asSet type: #int32 ] raise: ORTInvalidTensorError
+]
+
+{ #category : 'tests' }
 ORTTensorTest >> testEmptyTensors [
 
 	#( #float #string #uint4 ) do: [ :type |
@@ -85,9 +120,17 @@ ORTTensorTest >> testPrinting [
 { #category : 'tests' }
 ORTTensorTest >> testShapeIsACopy [
 
-	ORTTensor from: #( 1 2 ) type: #float do: [ :tensor |
-			tensor shape at: 1 put: 1000000.
-			self assert: tensor values size equals: 2 ]
+	| shape |
+	shape := Array with: 1 with: 2.
+	ORTTensor
+		fromArray: #( 1 2 )
+		shape: shape
+		type: #float
+		do: [ :tensor |
+				shape at: 2 put: 1000000.
+				tensor shape at: 1 put: 1000000.
+				self assert: tensor shape equals: #( 1 2 ).
+				self assert: tensor values equals: #( 1.0 2.0 ) ]
 ]
 
 { #category : 'tests' }

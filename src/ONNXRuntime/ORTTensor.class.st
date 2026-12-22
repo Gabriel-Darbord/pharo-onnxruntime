@@ -31,6 +31,15 @@ Class {
 }
 
 { #category : 'private' }
+ORTTensor class >> checkBytes: anObject [
+	"The copy reads as many bytes as the size of the object says. Only a byte array has them: an element of another array may be larger, and an ExternalAddress, although it is a subclass, points to memory of an unknown size."
+
+	(anObject isMemberOf: ByteArray) ifFalse: [
+			ORTInvalidTensorError signal:
+				('The bytes of a tensor must be a ByteArray, not {1}.' format: { (anObject printStringLimitedTo: 100) }) ]
+]
+
+{ #category : 'private' }
 ORTTensor class >> checkShape: aShape count: aCount [
 
 	(self countIn: aShape) = aCount ifFalse: [
@@ -95,6 +104,9 @@ ORTTensor class >> fromArray: aCollection shape: aShape type: aSymbol [
 
 	| type |
 	type := ORTElementType named: aSymbol.
+	(self isNested: aCollection) ifFalse: [
+			ORTInvalidTensorError signal:
+				('The elements of a tensor must be in an array, not in {1}.' format: { (aCollection printStringLimitedTo: 100) }) ].
 	self checkShape: aShape count: aCollection size.
 	^ self new
 		  type: type shape: aShape content: (type encode: aCollection);
@@ -115,6 +127,7 @@ ORTTensor class >> fromBytes: aByteArray shape: aShape type: aSymbol [
 	| type expected |
 	type := ORTElementType named: aSymbol.
 	type name = #string ifTrue: [ type refuseBytes ].
+	self checkBytes: aByteArray.
 	expected := type byteSizeFor: (self countIn: aShape).
 	expected = aByteArray size ifFalse: [
 			ORTInvalidTensorError signal: ('The shape {1} of {2} needs {3} bytes, not {4}.' format: {
@@ -136,8 +149,9 @@ ORTTensor class >> fromBytes: aByteArray shape: aShape type: aSymbol do: aBlock 
 
 { #category : 'private' }
 ORTTensor class >> isNested: anObject [
+	"Whether the object holds elements in an order."
 
-	^ anObject isCollection and: [ anObject isString not ]
+	^ anObject isCollection and: [ anObject isSequenceable and: [ anObject isString not ] ]
 ]
 
 { #category : 'instance creation' }
@@ -307,11 +321,11 @@ ORTTensor >> type [
 
 { #category : 'initialization' }
 ORTTensor >> type: anElementType shape: aShape content: anObject [
-	"Make the native tensor with what #encode: of the type answered, and release it when it cannot be filled."
+	"Make the native tensor with what #encode: of the type answered, and release it when it cannot be filled. The shape is copied: the caller may change its own."
 
 	| runtime |
 	type := anElementType.
-	shape := aShape asArray.
+	shape := Array withAll: aShape.
 	runtime := ORTRuntime current.
 	runtime critical: [
 			| address |

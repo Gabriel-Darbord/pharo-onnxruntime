@@ -69,6 +69,53 @@ ORTElementTypeTest >> testEveryTypeOfTheHeaderIsKnown [
 ]
 
 { #category : 'tests - floats' }
+ORTElementTypeTest >> testExactNumbersAreRoundedOnce [
+	"Each number is so near to the middle between two values that the nearest Float is that middle. The number itself is on one side of it."
+
+	| little |
+	little := 2 raisedTo: -60.
+	{
+		{ #float. 24 }.
+		{ #float16. 11 }.
+		{ #bfloat16. 8 }.
+		{ #float8e4m3fn. 4 }.
+		{ #float8e5m2. 3 }.
+		{ #float4e2m1. 2 } } do: [ :each |
+			| type half next |
+			type := ORTElementType named: each first.
+			half := 2 raisedTo: each second negated.
+			next := (1 + (2 * half)) asFloat.
+			self
+				assert: (type
+						 decode: (type encode: {
+									  (1 + half + little).
+									  (1 + half).
+									  (1 + half - little).
+									  (1 + half + little) negated.
+									  (1 + half - little) negated })
+						 count: 5)
+				equals: {
+						next.
+						1.0.
+						1.0.
+						next negated.
+						-1.0 } ].
+	"An integer, and the limits."
+	self
+		assert: ((ORTElementType named: #float)
+				 decode: ((ORTElementType named: #float) encode: { ((2 raisedTo: 60) + (2 raisedTo: 36) + 1) })
+				 count: 1)
+		equals: { ((2 raisedTo: 60) + (2 raisedTo: 37)) asFloat }.
+	self assert: ((ORTElementType named: #float16) bitsOf: 65520 - little) equals: ((ORTElementType named: #float16) bitsOf: 65504).
+	self assert: #float refuses: (2 raisedTo: 128) - (2 raisedTo: 103).
+	self
+		assert: ((ORTElementType named: #float)
+				 decode: ((ORTElementType named: #float) encode: { ((2 raisedTo: 128) - (2 raisedTo: 103) - 1) })
+				 count: 1)
+		equals: { ((2 raisedTo: 128) - (2 raisedTo: 104)) asFloat }
+]
+
+{ #category : 'tests - floats' }
 ORTElementTypeTest >> testFloatBytes [
 
 	self assert: ((ORTElementType named: #float) encode: #( 1 -2 )) equals: #[ 0 0 128 63 0 0 0 192 ].

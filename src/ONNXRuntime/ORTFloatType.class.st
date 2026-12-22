@@ -38,7 +38,9 @@ ORTFloatType >> floatFrom: aValue [
 
 	| float |
 	aValue isNumber ifFalse: [ self refuse: aValue ].
-	float := aValue asFloat.
+	float := bits = 32
+		         ifTrue: [ self floatToRoundFrom: aValue ]
+		         ifFalse: [ aValue asFloat ].
 	float isFinite
 		ifTrue: [ (bits = 32 and: [ float abs >= 3.4028235677973366e38 ]) ifTrue: [ self refuse: aValue ] ]
 		ifFalse: [ aValue isFloat ifFalse: [ self refuse: aValue ] ].

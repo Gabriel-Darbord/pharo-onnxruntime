@@ -19,13 +19,15 @@ ORTTensor fromArray: #( 1 2 3 4 5 6 ) shape: #( 2 3 ) type: #float.
 ```
 
 From bytes that are already as ONNX Runtime wants them, in row-major order and
-with each element in little-endian order. This is the fastest way:
+with each element in little-endian order. This is the fastest way. It takes a
+`ByteArray` and nothing else:
 
 ```smalltalk
 ORTTensor fromBytes: aByteArray shape: #( 224 224 3 ) type: #uint8.
 ```
 
-Each of these exists with `do:`, which closes the tensor after the block.
+Each of these exists with `do:`, which closes the tensor after the block. The
+elements, the bytes and the shape are copied: you can change yours afterwards.
 
 ## Read it
 
@@ -74,7 +76,8 @@ They are an `ORTInvalidTensorError`, before anything native is made:
 - An infinity or a NaN is given to a type that has none.
 
 A number between two values of a floating-point type becomes the nearest one. When
-both are as near, it becomes the even one, as in the standard IEEE 754.
+both are as near, it becomes the even one, as in the standard IEEE 754. Integers and
+fractions are rounded once, from their exact value.
 `float8e8m0` does not round: a number that is not a power of two is an error.
 
 Pharo has one NaN. When you read a NaN and write it again, its sign and its other
