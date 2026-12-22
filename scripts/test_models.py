@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11,<3.15"
+# requires-python = ">=3.12"
 # dependencies = [
 #     "onnx==1.23.2",
 # ]

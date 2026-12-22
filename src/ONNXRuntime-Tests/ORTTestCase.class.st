@@ -1,7 +1,7 @@
 "
-I am the superclass of the tests that need something from outside the image: the ONNX Runtime library, a C compiler, the operator cases.
+I am the superclass of the tests that need something from outside the image: the ONNX Runtime library, a C compiler, the operator cases, a checkout of the repository.
 
-When it is absent, the test is skipped with a reason. On a continuous integration server, which sets the environment variable CI, it fails instead: there a test that does not run must be seen.
+When it is absent, the test is skipped with a reason. On a continuous integration server, which sets the environment variable CI, it fails instead: there a test that does not run must be seen. With the environment variable ONNXRUNTIME_DOWNLOAD, the first test that needs the library downloads it.
 
 Example:
 
@@ -30,11 +30,15 @@ ORTTestCase >> isOnContinuousIntegration [
 
 { #category : 'running' }
 ORTTestCase >> needLibrary [
-	"Answer the runtime, or skip the test when no library is found."
+	"Answer the runtime, or skip the test when no library is found. The environment variable ONNXRUNTIME_DOWNLOAD asks to download it instead."
 
 	^ [ ORTRuntime current ]
 		  on: ORTLibraryNotFoundError
-		  do: [ :error | self skipFor: error messageText ]
+		  do: [ :error |
+				  (OSEnvironment current includesKey: 'ONNXRUNTIME_DOWNLOAD') ifFalse: [ self skipFor: error messageText ].
+				  self timeLimit: 10 minutes.
+				  ORTDownloader new download.
+				  error retry ]
 ]
 
 { #category : 'running' }

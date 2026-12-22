@@ -1,0 +1,56 @@
+name: Test
+
+# The checks on one version of Pharo, for the workflows that call it: the
+# tests, the operator cases of ONNX, and a real save and restart of the image.
+on:
+  workflow_call:
+    inputs:
+      smalltalk:
+        description: The image, as smalltalkCI names it.
+        type: string
+        required: true
+      optional:
+        description: Whether a failure leaves the run green.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ inputs.optional }}
+    env:
+      ONNXRUNTIME_CASES: ${{ github.workspace }}/operator-cases
+      ONNXRUNTIME_REPORT: ${{ github.workspace }}/operator-cases.md
+      # The first test that needs the runtime downloads it with ORTDownloader,
+      # which checks its SHA-256.
+      ONNXRUNTIME_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # On the same machine as the tests: the processor may change the last
+      # bits of a result.
+      - name: Write the operator cases, with what Python gives
+        run: uv run --locked --script scripts/operator_cases.py "$ONNXRUNTIME_CASES"
+      - uses: hpi-swa/setup-smalltalkCI@c0a3a3b942ac515b6c3846ca2f65802d353757ef # 1.6.3
+        with:
+          smalltalk-image: ${{ inputs.smalltalk }}
+      - name: Run the tests
+        run: smalltalkci -s ${{ inputs.smalltalk }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 20
+      - name: Save the image with an open session, and start it again
+        run: |
+          source "$(dirname "$(readlink -f "$(command -v smalltalkci)")")/env_vars"
+          scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
+        shell: bash
+        timeout-minutes: 5
+      - name: Show what happened to each operator case
+        if: ${{ !cancelled() }}
+        run: test ! -f "$ONNXRUNTIME_REPORT" || cat "$ONNXRUNTIME_REPORT" >> "$GITHUB_STEP_SUMMARY"

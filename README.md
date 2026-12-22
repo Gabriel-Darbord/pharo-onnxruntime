@@ -1,3 +1,101 @@
-# ONNXRuntime
+# ONNX Runtime for Pharo
 
-Run ONNX models in Pharo with ONNX Runtime. Nothing works yet.
+[![Pharo](https://img.shields.io/badge/Pharo-13--15-%23aac9ff.svg)](https://github.com/pharo-project/pharo)
+[![CI](https://github.com/Gabriel-Darbord/pharo-onnxruntime/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Gabriel-Darbord/pharo-onnxruntime/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Run a trained model from Pharo, without Python.
+
+Many tools can write a trained model in the [ONNX](https://onnx.ai) format:
+PyTorch, scikit-learn, TensorFlow and others.
+[ONNX Runtime](https://onnxruntime.ai) runs these models. This project calls
+its C API from a Pharo image. It needs no other process and no C compiler.
+
+## Install
+
+Load the project in Pharo 13, 14 or 15:
+
+```smalltalk
+Metacello new
+	baseline: 'ONNXRuntime';
+	repository: 'github://Gabriel-Darbord/pharo-onnxruntime:main/src';
+	load.
+```
+
+The library ONNX Runtime is not in this repository. If you do not have it, this
+downloads the official release from GitHub, checks it, and puts it in the
+directory `pharo-local` of your image:
+
+```smalltalk
+ORTDownloader new download.
+```
+
+If you have it, say where it is:
+
+```smalltalk
+ORTLibrary path: '/path/to/libonnxruntime.so'.
+```
+
+[Finding the library](docs/library.md) says which versions and systems work.
+
+## Example
+
+The project holds a small model, trained in Python, that tells the species of an
+iris flower from the length and the width of its sepal and of its petal:
+
+```smalltalk
+ORTSession onBytes: ORTIris model do: [ :session |
+	session evaluate: {
+		'flowers' -> #( #( 5.1 3.5 1.4 0.2 ) #( 6.7 3.0 5.2 2.3 ) ) } ].
+```
+
+It answers a dictionary with the outputs of the model. `label` is
+`#( 'setosa' 'virginica' )`, and `probabilities` holds the probability of each
+species for each flower.
+
+With a model of your own, use `ORTSession onFile: 'model.onnx' do: [ … ]`. A
+session says what its model needs and what it answers:
+
+```smalltalk
+ORTSession onBytes: ORTIris model do: [ :session |
+	session inputs collect: [ :each | { each name. each type. each shape } ] ].
+	"#(#('flowers' #float #(nil 4)))"
+```
+
+## What it does not do
+
+- It runs models on the CPU. There is no GPU, no training, no tokenizer and no
+  custom operator.
+- Inputs and outputs are dense tensors. A sequence, a map or an optional value
+  signals an error that names its type.
+- A run blocks the whole image until it ends.
+
+[Limits](docs/limits.md) gives the details.
+
+## Documentation
+
+- [Finding the library](docs/library.md): where it is looked for, the download,
+  the errors, and the usage events that are turned off.
+- [Sessions](docs/sessions.md): open a model, read what it declares, run it, and
+  its options. With an example that uses DataFrame.
+- [Tensors](docs/tensors.md): from and to arrays, and every element type.
+- [Ownership](docs/ownership.md): what to close, and what happens when the image
+  starts again.
+- [Limits](docs/limits.md): what is not covered.
+- [Operator cases](docs/operator-cases.md): how the results are compared with
+  Python, and the cases that the runtime itself fails.
+- [Development](docs/development.md): the packages, the tests and the scripts.
+- [Changelog](CHANGELOG.md)
+
+## Licence
+
+This project has the [MIT](LICENSE) licence. What comes from somewhere else:
+
+- ONNX Runtime has the
+  [MIT](https://github.com/microsoft/onnxruntime/blob/v1.32.0/LICENSE) licence.
+  The declarations of its C API, in `ORTApiDeclarations`, are generated from the
+  header of its release 1.32.0.
+- The [Iris data set](examples/iris/README.md) has the licence CC BY 4.0.
+- The operator cases of ONNX have the licence
+  [Apache-2.0](https://github.com/onnx/onnx/blob/v1.23.2/LICENSE). They are not
+  in the repository: a script writes them from the Python package `onnx`.
