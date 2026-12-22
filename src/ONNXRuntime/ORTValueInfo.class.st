@@ -33,16 +33,6 @@ Class {
 	#tag : 'Sessions'
 }
 
-{ #category : 'testing' }
-ORTValueInfo >> accepts: aShape [
-	"Whether a tensor of this shape has the declared number of dimensions, with the declared sizes."
-
-	shape ifNil: [ ^ true ].
-	shape size = aShape size ifFalse: [ ^ false ].
-	^ (shape with: aShape collect: [ :declared :given | declared isInteger not or: [ declared = given ] ]) allSatisfy: [ :each |
-		  each ]
-]
-
 { #category : 'accessing' }
 ORTValueInfo >> elementType [
 

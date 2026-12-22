@@ -43,7 +43,7 @@ ORTHandle >> address [
 ORTHandle >> finalize [
 	"My owner was garbage collected, perhaps after it was closed."
 
-	runtime critical: [ self isOpen ifTrue: [ self release ] ]
+	self releaseIfOpen
 ]
 
 { #category : 'testing' }
@@ -61,6 +61,13 @@ ORTHandle >> release [
 			released := self address.
 			address := nil.
 			runtime call: releaser with: { released } ]
+]
+
+{ #category : 'releasing' }
+ORTHandle >> releaseIfOpen [
+	"Release the native object, unless it is gone already."
+
+	runtime critical: [ self isOpen ifTrue: [ self release ] ]
 ]
 
 { #category : 'accessing' }

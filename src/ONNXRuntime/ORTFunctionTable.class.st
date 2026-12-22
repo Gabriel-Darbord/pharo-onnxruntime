@@ -69,6 +69,12 @@ ORTFunctionTable >> call: aName with: arguments [
 ]
 
 { #category : 'accessing' }
+ORTFunctionTable >> entries [
+
+	^ entries
+]
+
+{ #category : 'accessing' }
 ORTFunctionTable >> entryNamed: aName [
 
 	^ entries at: aName ifAbsent: [ ORTError signal: 'The C API has no function named ' , aName ]

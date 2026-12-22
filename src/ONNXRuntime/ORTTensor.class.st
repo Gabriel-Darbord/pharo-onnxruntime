@@ -127,6 +127,13 @@ ORTTensor class >> fromBytes: aByteArray shape: aShape type: aSymbol [
 		  yourself
 ]
 
+{ #category : 'instance creation' }
+ORTTensor class >> fromBytes: aByteArray shape: aShape type: aSymbol do: aBlock [
+	"Evaluate the block with a tensor that is closed afterwards."
+
+	^ (self fromBytes: aByteArray shape: aShape type: aSymbol) closeAfter: aBlock
+]
+
 { #category : 'private' }
 ORTTensor class >> isNested: anObject [
 
@@ -222,7 +229,7 @@ ORTTensor >> close [
 ORTTensor >> closeAfter: aBlock [
 	"Evaluate the block with me, then close me, unless the block did it."
 
-	^ [ aBlock value: self ] ensure: [ self isClosed ifFalse: [ self close ] ]
+	^ [ aBlock value: self ] ensure: [ handle releaseIfOpen ]
 ]
 
 { #category : 'accessing' }

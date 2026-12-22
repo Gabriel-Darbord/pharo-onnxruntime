@@ -230,6 +230,13 @@ ORTRuntime >> table [
 	^ table
 ]
 
+{ #category : 'accessing' }
+ORTRuntime >> table: aFunctionTable [
+	"Call through another table, such as one that counts the calls."
+
+	table := aFunctionTable
+]
+
 { #category : 'calling' }
 ORTRuntime >> use: aCreation releasedBy: aName during: aBlock [
 	"Evaluate the block with the address of an object that lives only as long."

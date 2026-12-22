@@ -43,3 +43,17 @@ ORTTestCase >> skipFor: aReason [
 	self isOnContinuousIntegration ifTrue: [ self fail: aReason ].
 	self skip: aReason
 ]
+
+{ #category : 'running' }
+ORTTestCase >> withModelFile: aBlock [
+	"Evaluate the block with a file that holds a small model, in a directory that is deleted afterwards."
+
+	| directory |
+	directory := FileLocator temp asFileReference / UUID new asString.
+	directory createDirectory.
+	^ [
+		  | file |
+		  file := directory / 'model.onnx'.
+		  file binaryWriteStreamDo: [ :stream | stream nextPutAll: ORTTestModels arithmetic ].
+		  aBlock value: file ] ensure: [ directory ensureDeleteAll ]
+]
