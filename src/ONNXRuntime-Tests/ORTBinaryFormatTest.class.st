@@ -30,6 +30,31 @@ ORTBinaryFormatTest >> damageOf: bytes [
 ]
 
 { #category : 'private' }
+ORTBinaryFormatTest >> signedLibrary [
+	"A library of macOS of 400 bytes. After the header, a command of 16 bytes that means nothing here, and the one that says that the signature is at 200. The signature has one part, a code directory at 20, with 2 hashes of 32 bytes that begin 116 bytes after its beginning."
+
+	| bytes |
+	bytes := ByteArray new: 400.
+	bytes replaceFrom: 1 to: 4 with: ORTBinaryFormat machOMark.
+	bytes
+		uint32AtOffset: 16 put: 2;
+		uint32AtOffset: 32 put: 1;
+		uint32AtOffset: 36 put: 16;
+		uint32AtOffset: 48 put: 29;
+		uint32AtOffset: 52 put: 16;
+		uint32AtOffset: 56 put: 200.
+	bytes replaceFrom: 201 to: 204 with: #[ 16rFA 16rDE 16r0C 16rC0 ].
+	bytes
+		at: 212 put: 1;
+		at: 220 put: 20;
+		at: 240 put: 116;
+		at: 252 put: 2;
+		at: 257 put: 32.
+	bytes from: 337 to: 400 put: 7.
+	^ bytes
+]
+
+{ #category : 'private' }
 ORTBinaryFormatTest >> targetsOf: bytes [
 
 	^ (ORTBinaryFormat on: bytes) targets
@@ -63,11 +88,28 @@ ORTBinaryFormatTest >> testDamage [
 ]
 
 { #category : 'tests' }
+ORTBinaryFormatTest >> testDamageOfASignature [
+
+	| library unwritten |
+	library := self signedLibrary.
+	self assert: (self damageOf: library) isNil.
+	unwritten := 'its end was never written and holds zeros'.
+	#( 32 64 100 ) do: [ :count |
+		self assert: (self damageOf: (library allButLast: count) , (ByteArray new: count)) equals: unwritten ].
+	self assert: (self damageOf: (self universalFileOf: library)) isNil.
+	self assert: (self damageOf: ((self universalFileOf: library) allButLast: 32) , (ByteArray new: 32)) equals: unwritten
+]
+
+{ #category : 'tests' }
 ORTBinaryFormatTest >> testDamageOfOtherFormats [
-	"The loaders of the other systems look at the file themselves."
+	"Nothing is said of a file that has no signature, or of one that is cut short: the systems refuse the second one themselves."
 
 	self assert: (self damageOf: #[  ]) isNil.
-	self assert: (self damageOf: #[ 16rCF 16rFA 16rED 16rFE 12 0 0 1 ]) isNil
+	self assert: (self damageOf: #[ 16rCF 16rFA 16rED 16rFE 12 0 0 1 ]) isNil.
+	self assert: (self damageOf: #[ 16rCF 16rFA 16rED 16rFE 12 0 0 1 ] , (ByteArray new: 500)) isNil.
+	self assert: (self damageOf: (self signedLibrary first: 399)) isNil.
+	self assert: (self damageOf: #[ 16rCA 16rFE 16rBA 16rBE 0 0 0 2 ]) isNil.
+	self assert: (self damageOf: 'MZ' asByteArray , (ByteArray new: 500)) isNil
 ]
 
 { #category : 'tests' }
@@ -136,4 +178,18 @@ ORTBinaryFormatTest >> testWindows [
 	self assert: (self targetsOf: header) equals: #( 'Windows x64' ).
 	header replaceFrom: 133 to: 134 with: #[ 16r64 16rAA ].
 	self assert: (self targetsOf: header) equals: #( 'Windows arm64' )
+]
+
+{ #category : 'private' }
+ORTBinaryFormatTest >> universalFileOf: aLibrary [
+	"A file for two processors, with the same library at 100 and at 500."
+
+	| header |
+	header := ByteArray new: 100.
+	header replaceFrom: 1 to: 8 with: ORTBinaryFormat universalMark , #[ 0 0 0 2 ].
+	header
+		at: 20 put: 100;
+		at: 39 put: 1;
+		at: 40 put: 244.
+	^ header , aLibrary , aLibrary
 ]

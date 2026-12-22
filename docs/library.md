@@ -68,10 +68,16 @@ They are all subclasses of `ORTLibraryError`. Each message says what to do.
 | `ORTLibraryTooOldError` | the library does not have the version of the C API |
 | `ORTLibraryError` | the file is not ONNX Runtime, it is cut short or damaged, the download failed, or the archive is not the expected one |
 
-An interrupted copy leaves a file that is cut short, or that ends with zeros. On
-Linux, loading such a file would end the VM. So the file is compared with what its
-header says before it is loaded. Other damage is not looked for: `ORTDownloader`
-checks the SHA-256 of the archive that it unpacks.
+An interrupted copy leaves a file that is cut short, or that ends with zeros.
+Loading such a file can end the VM, so its end is checked before it is loaded:
+
+- On Linux, the file must hold all that its header describes.
+- On macOS, the hashes of the code signature, which are at the end of the file,
+  must not be zeros. The system itself refuses a file that is cut short.
+- On Windows, the end of the file is not checked.
+
+Other damage is not looked for: `ORTDownloader` checks the SHA-256 of the archive
+that it unpacks.
 
 ## Usage events
 

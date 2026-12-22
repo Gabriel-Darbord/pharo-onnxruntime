@@ -164,6 +164,20 @@ ORTLibraryTest >> testLibraryWithZerosAfterItsHeader [
 ]
 
 { #category : 'tests' }
+ORTLibraryTest >> testLibraryWithZerosAtItsEnd [
+	"The same when most of the file was written. On macOS, the hashes of the pages are at the end, and loading the library would end the VM."
+
+	| file |
+	OSPlatform current isWindows ifTrue: [ ^ self skip: 'The end of a file of Windows is not looked at' ].
+	file := self needLibrary library file.
+	#( 1000 60000 150000 250000 368000 400000 ) do: [ :count |
+			| bytes |
+			bytes := file binaryReadStreamDo: [ :stream | stream upToEnd ].
+			bytes from: bytes size - count + 1 to: bytes size put: 0.
+			self withFileOf: bytes do: [ :copy | self assertRefused: copy ] ]
+]
+
+{ #category : 'tests' }
 ORTLibraryTest >> testLibraryWithoutTheFunction [
 	"A library that loads, but is not ONNX Runtime: one of the VM."
 

@@ -1,5 +1,5 @@
 "
-I read the first bytes of a native library, to know for which system and which processor it was built, without loading it. I know the three formats: ELF (Linux), Mach-O (macOS), also with several processors in one file, and PE (Windows). I also see when a file of Linux was not copied to its end.
+I read the first bytes of a native library, to know for which system and which processor it was built, without loading it. I know the three formats: ELF (Linux), Mach-O (macOS), also with several processors in one file, and PE (Windows). I also see when the end of a file of Linux or of macOS was not written.
 
 Example:
 
@@ -22,10 +22,10 @@ Class {
 
 { #category : 'accessing' }
 ORTBinaryFormat class >> damageOf: aFileReference [
-	"What shows that the file was not copied to its end, or nil.
-	Only for the format of Linux. There, the loader trusts the file, and the process dies when a part is missing. The loaders of the other systems refuse such a file."
+	"What shows that the end of the file was not written, or nil.
+	On Linux the loader trusts the file, and the process dies when a part is missing. macOS refuses a file that is cut short, but ends the process when it uses a page whose hash, at the end of the file, was not written. I do not look at the files of Windows."
 
-	^ aFileReference binaryReadStreamDo: [ :stream | (self on: (stream next: 64)) damageIn: stream size: aFileReference size ]
+	^ aFileReference binaryReadStreamDo: [ :stream | (self on: (stream next: 4096)) damageIn: stream size: aFileReference size ]
 ]
 
 { #category : 'accessing' }
@@ -33,6 +33,13 @@ ORTBinaryFormat class >> elfMark [
 	"What a file of Linux begins with."
 
 	^ #[ 16r7F 16r45 16r4C 16r46 ]
+]
+
+{ #category : 'accessing' }
+ORTBinaryFormat class >> machOMark [
+	"What a library of macOS begins with."
+
+	^ #[ 16rCF 16rFA 16rED 16rFE ]
 ]
 
 { #category : 'instance creation' }
@@ -74,18 +81,31 @@ ORTBinaryFormat class >> thisTarget [
 ]
 
 { #category : 'accessing' }
+ORTBinaryFormat class >> universalMark [
+	"What a file of macOS for several processors begins with."
+
+	^ #[ 16rCA 16rFE 16rBA 16rBE ]
+]
+
+{ #category : 'accessing' }
 ORTBinaryFormat >> damageIn: aStream size: aSize [
 
+	^ self isElf
+		  ifTrue: [ self elfDamageIn: aStream size: aSize ]
+		  ifFalse: [ self machODamageIn: aStream size: aSize ]
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> elfDamageIn: aStream size: aSize [
+
 	| expected |
-	(header beginsWith: self class elfMark) ifFalse: [ ^ nil ].
 	expected := self expectedSizeIn: aStream size: aSize.
 	aSize < expected ifTrue: [
 			^ 'it is cut short, with {1} bytes of {2}' format: {
 					  aSize.
 					  expected } ].
-	^ (self lacksSectionsIn: aStream)
-		  ifTrue: [ 'its end was never written and holds zeros' ]
-		  ifFalse: [ nil ]
+	(self lacksSectionsIn: aStream) ifTrue: [ ^ self unwrittenEnd ].
+	^ nil
 ]
 
 { #category : 'private' }
@@ -132,6 +152,12 @@ ORTBinaryFormat >> integerAt: anOffset size: aSize [
 	^ (header copyFrom: anOffset + 1 to: anOffset + aSize) reversed asInteger
 ]
 
+{ #category : 'testing' }
+ORTBinaryFormat >> isElf [
+
+	^ header beginsWith: self class elfMark
+]
+
 { #category : 'private' }
 ORTBinaryFormat >> lacksSectionsIn: aStream [
 	"Some programs give a file its full size before they write it. When they are interrupted, zeros are left at the end, and the last section, which is never empty, is one of them."
@@ -139,6 +165,25 @@ ORTBinaryFormat >> lacksSectionsIn: aStream [
 	self sectionCount = 0 ifTrue: [ ^ false ].
 	aStream position: self sectionsStart + (self sectionCount - 1 * self sectionEntrySize).
 	^ (aStream next: self sectionEntrySize) allSatisfy: [ :each | each = 0 ]
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> machODamageIn: aStream size: aSize [
+
+	self machOStarts do: [ :each |
+		(ORTMachOSignature on: aStream size: aSize start: each) lacksHashes ifTrue: [ ^ self unwrittenEnd ] ].
+	^ nil
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> machOStarts [
+	"Where the libraries for macOS begin in the file: there is one for each processor."
+
+	(header beginsWith: self class machOMark) ifTrue: [ ^ #( 0 ) ].
+	(header beginsWith: self class universalMark) ifFalse: [ ^ #(  ) ].
+	^ [ self universalEntries collect: [ :each | (header copyFrom: each + 8 to: each + 11) asInteger ] ]
+		  on: SubscriptOutOfBounds
+		  do: [ #(  ) ]
 ]
 
 { #category : 'private' }
@@ -185,13 +230,13 @@ ORTBinaryFormat >> targets [
 	"What the library was built for, such as #('macOS arm64'). Empty when it is no library, or a damaged one."
 
 	^ [
-		  (header beginsWith: self class elfMark)
+		  self isElf
 			  ifTrue: [ self elfTargets ]
 			  ifFalse: [
-					  (header beginsWith: #[ 16rCF 16rFA 16rED 16rFE ])
+					  (header beginsWith: self class machOMark)
 						  ifTrue: [ { (self machOTargetOf: (self integerAt: 4 size: 4)) } ]
 						  ifFalse: [
-								  (header beginsWith: #[ 16rCA 16rFE 16rBA 16rBE ])
+								  (header beginsWith: self class universalMark)
 									  ifTrue: [ self universalTargets ]
 									  ifFalse: [ self windowsTargets ] ] ] ]
 		  on: SubscriptOutOfBounds
@@ -199,15 +244,22 @@ ORTBinaryFormat >> targets [
 ]
 
 { #category : 'private' }
-ORTBinaryFormat >> universalTargets [
-	"A Mach-O file for several processors begins with their list, in big-endian order."
+ORTBinaryFormat >> universalEntries [
+	"A Mach-O file for several processors begins with their list, in big-endian order. I answer the index in my header of each entry: its processor, then 4 bytes later a variant, and then where its library begins."
 
-	| count |
-	count := (header copyFrom: 5 to: 8) asInteger.
-	^ (1 to: count) collect: [ :index |
-			  | start |
-			  start := index - 1 * 20 + 9.
-			  self machOTargetOf: (header copyFrom: start to: start + 3) asInteger ]
+	^ (1 to: (header copyFrom: 5 to: 8) asInteger) collect: [ :index | index - 1 * 20 + 9 ]
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> universalTargets [
+
+	^ self universalEntries collect: [ :each | self machOTargetOf: (header copyFrom: each to: each + 3) asInteger ]
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> unwrittenEnd [
+
+	^ 'its end was never written and holds zeros'
 ]
 
 { #category : 'private' }
