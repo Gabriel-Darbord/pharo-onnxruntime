@@ -26,6 +26,7 @@ Instance variables:
 - file: where the model is, or nil when it came from bytes
 - options: an ORTSessionOptions
 - inputs, outputs: arrays of ORTValueInfo, in the order of the model
+- inputsWithDefault: the same for the inputs that a run may leave out
 "
 Class {
 	#name : 'ORTSession',
@@ -35,7 +36,8 @@ Class {
 		'file',
 		'options',
 		'inputs',
-		'outputs'
+		'outputs',
+		'inputsWithDefault'
 	],
 	#category : 'ONNXRuntime-Sessions',
 	#package : 'ONNXRuntime',
@@ -86,7 +88,10 @@ ORTSession class >> onFile: aFile options: anORTSessionOptions [
 
 { #category : 'initialization' }
 ORTSession >> bytes: aByteArray options: anORTSessionOptions [
+	"The library reads as many bytes as the size says. Only a byte array has them: an ExternalAddress, although it is a subclass, points to memory of an unknown size."
 
+	(aByteArray isMemberOf: ByteArray) ifFalse: [
+		ORTError signal: ('The bytes of a model must be a ByteArray, not {1}.' format: { (aByteArray printStringLimitedTo: 100) }) ].
 	options := anORTSessionOptions.
 	self openWith: [ :runtime :address :out |
 			runtime call: 'CreateSessionFromArray' with: {
@@ -184,7 +189,7 @@ ORTSession >> infoOf: aKind at: index address: anAddress runtime: aRuntime [
 
 { #category : 'private' }
 ORTSession >> infosOf: aKind [
-	"The functions of the C API come in pairs, one for the inputs and one for the outputs."
+	"The functions of the C API come in groups with the same names: for the inputs, for the inputs with a default value, which it calls overridable initializers, and for the outputs."
 
 	^ self withAddress: [ :address :runtime |
 			  | count |
@@ -205,14 +210,23 @@ ORTSession >> infosOf: aKind [
 { #category : 'private' }
 ORTSession >> inputNamed: aString [
 
-	^ inputs detect: [ :each | each name = aString ] ifNone: [ self refuseName: aString among: inputs called: 'input' ]
+	| all |
+	all := inputs , inputsWithDefault.
+	^ all detect: [ :each | each name = aString ] ifNone: [ self refuseName: aString among: all called: 'input' ]
 ]
 
 { #category : 'accessing' }
 ORTSession >> inputs [
-	"What the model needs: an ORTValueInfo for each input."
+	"What the model needs: an ORTValueInfo for each input that has no default value."
 
-	^ inputs
+	^ inputs copy
+]
+
+{ #category : 'accessing' }
+ORTSession >> inputsWithDefault [
+	"What the model takes but does not need: an ORTValueInfo for each input that has a value in the model. A run uses that value when it is given no other."
+
+	^ inputsWithDefault copy
 ]
 
 { #category : 'closing' }
@@ -272,7 +286,7 @@ ORTSession >> options [
 ORTSession >> outputs [
 	"What the model answers: an ORTValueInfo for each output."
 
-	^ outputs
+	^ outputs copy
 ]
 
 { #category : 'printing' }
@@ -291,6 +305,7 @@ ORTSession >> printOn: aStream [
 ORTSession >> readInputsAndOutputs [
 
 	inputs := self infosOf: 'Input'.
+	inputsWithDefault := self infosOf: 'OverridableInitializer'.
 	outputs := self infosOf: 'Output'
 ]
 

@@ -31,6 +31,23 @@ ORTSessionTest >> setUp [
 ]
 
 { #category : 'tests - model' }
+ORTSessionTest >> testBytesThatAreNoByteArray [
+	"Native code would read them where they are not."
+
+	{
+		(WordArray new: 4).
+		#( 1 2 ).
+		ExternalAddress null.
+		'abc'.
+		nil } do: [ :bytes |
+			self
+				should: [ ORTSession onBytes: bytes ]
+				raise: ORTError
+				whoseDescriptionIncludes: 'must be a ByteArray'
+				description: 'It says what is needed' ]
+]
+
+{ #category : 'tests - model' }
 ORTSessionTest >> testBytesThatAreNoModel [
 
 	{
@@ -137,6 +154,38 @@ ORTSessionTest >> testInputThatIsNotSupported [
 				description: 'It names the type' ]
 ]
 
+{ #category : 'tests - running' }
+ORTSessionTest >> testInputWithADefaultValue [
+	"The model computes x * 2 + offset, and gives a value to offset."
+
+	ORTSession onBytes: ORTTestModels defaultInput do: [ :session |
+			| input |
+			self assert: (session inputs collect: [ :each | each name ]) equals: #( 'x' ).
+			self assert: (session inputsWithDefault collect: [ :each | each name ]) equals: #( 'offset' ).
+			self assert: session inputsWithDefault first type equals: #float.
+			self assert: session inputsWithDefault first shape equals: #( 2 ).
+			input := 'x' -> #( 1 2 ).
+			self assert: ((session evaluate: { input }) at: 'y') equals: #( 12.0 24.0 ).
+			self
+				assert: ((session evaluate: {
+							  input.
+							  ('offset' -> #( 5 6 )) }) at: 'y')
+				equals: #( 7.0 10.0 ).
+			self
+				should: [ session evaluate: { ('offset' -> #( 5 6 )) } ]
+				raise: ORTInvalidTensorError
+				whoseDescriptionIncludes: 'also needs these inputs: x'
+				description: 'Only the other input is needed'.
+			self
+				should: [
+						session evaluate: {
+								input.
+								('scale' -> #( 3 )) } ]
+				raise: ORTInvalidTensorError
+				whoseDescriptionIncludes: 'It has: x, offset'
+				description: 'A constant is no input' ]
+]
+
 { #category : 'tests - model' }
 ORTSessionTest >> testInputsAndOutputs [
 
@@ -147,6 +196,15 @@ ORTSessionTest >> testInputsAndOutputs [
 					self assert: each type equals: #float.
 					self assert: each typeDescription equals: 'tensor(float)'.
 					self assert: each shape equals: #( 'rows' 2 ) ] ]
+]
+
+{ #category : 'tests - model' }
+ORTSessionTest >> testInputsAreACopy [
+	"The check for missing inputs relies on them."
+
+	ORTSession onBytes: ORTTestModels arithmetic do: [ :session |
+			session inputs at: 2 put: session inputs first.
+			self assert: (session inputs collect: [ :each | each name ]) equals: #( 'a' 'b' ) ]
 ]
 
 { #category : 'tests - running' }

@@ -31,7 +31,14 @@ def value(name, type):
 
 
 def model(name, nodes, inputs, outputs, **options):
-    graph = helper.make_graph(nodes, name, inputs, outputs, doc_string=options.pop("graph_doc", ""))
+    graph = helper.make_graph(
+        nodes,
+        name,
+        inputs,
+        outputs,
+        doc_string=options.pop("graph_doc", ""),
+        initializer=options.pop("initializer", None),
+    )
     return helper.make_model(graph, opset_imports=OPSETS, ir_version=10, **options)
 
 
@@ -97,6 +104,19 @@ def models():
         ],
         [value("sequence", helper.make_sequence_type_proto(float_type))],
         [tensor("first", FLOAT, None)],
+    )
+
+    # The input "offset" is also an initializer, which gives its default value.
+    # "scale" is only an initializer: it is a constant, and no input.
+    yield "defaultInput", model(
+        "default_input",
+        [node("Mul", ["x", "scale"], ["scaled"]), node("Add", ["scaled", "offset"], ["y"])],
+        [tensor("x", FLOAT, [2]), tensor("offset", FLOAT, [2])],
+        [tensor("y", FLOAT, [2])],
+        initializer=[
+            helper.make_tensor("offset", FLOAT, [2], [10, 20]),
+            helper.make_tensor("scale", FLOAT, [1], [2]),
+        ],
     )
 
 

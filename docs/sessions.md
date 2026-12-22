@@ -36,6 +36,16 @@ A dimension is an integer when the model fixes it, a string when the model only
 names it, and `nil` when the model says nothing. The shape is `nil` when the
 model declares none.
 
+A model can give a default value to an input. Such an input is not in `inputs`, but
+in `inputsWithDefault`. A run can give it another value, or leave it out:
+
+```smalltalk
+session inputs collect: [ :each | each name ].              "#('x')"
+session inputsWithDefault collect: [ :each | each name ].   "#('offset')"
+session evaluate: { 'x' -> #( 1 2 ) }.
+session evaluate: { 'x' -> #( 1 2 ). 'offset' -> #( 5 6 ) }.
+```
+
 `metadata` answers what the author wrote: `producer`, `version`, `domain`,
 `description`, `graphName`, `graphDescription`, and `custom`, a dictionary.
 
