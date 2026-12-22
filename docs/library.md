@@ -24,7 +24,8 @@ not looked at.
 
 `ORTLibrary path:` also works when a library is loaded already. New sessions and
 tensors use the new library, and those of before go on with theirs. A session
-refuses a tensor made by another library than its own.
+refuses a tensor made by another library than its own. When the new library cannot
+be loaded, that is an error: the old one does not take its place.
 
 ## Downloading it
 
@@ -65,7 +66,12 @@ They are all subclasses of `ORTLibraryError`. Each message says what to do.
 | `ORTLibraryNotFoundError` | no library is where you said, or in any of the directories |
 | `ORTWrongArchitectureError` | the library is for another system or processor; its file is read before it is loaded |
 | `ORTLibraryTooOldError` | the library does not have the version of the C API |
-| `ORTLibraryError` | the file is not ONNX Runtime, the download failed, or the archive is not the expected one |
+| `ORTLibraryError` | the file is not ONNX Runtime, it is cut short or damaged, the download failed, or the archive is not the expected one |
+
+An interrupted copy leaves a file that is cut short, or that ends with zeros. On
+Linux, loading such a file would end the VM. So the file is compared with what its
+header says before it is loaded. Other damage is not looked for: `ORTDownloader`
+checks the SHA-256 of the archive that it unpacks.
 
 ## Usage events
 

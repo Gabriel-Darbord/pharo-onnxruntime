@@ -151,15 +151,20 @@ ORTLibrary >> apiVersion [
 
 { #category : 'private' }
 ORTLibrary >> baseSymbol [
+	"The address of the only function that the library exports."
 
-	^ [ ExternalAddress loadSymbol: 'OrtGetApiBase' module: file fullName ]
+	self checkFile.
+	self disableTelemetry.
+	OSPlatform current isWindows ifFalse: [ ^ self symbolFromUnixLoader ].
+	^ [ ExternalAddress loadSymbol: self baseSymbolName module: file fullName ]
 		  on: Error
-		  do: [ :error |
-				  ORTLibraryError signal:
-					  ('{1} cannot be loaded as ONNX Runtime: it lacks the function OrtGetApiBase, or a library that it needs is absent. {2}'
-						   format: {
-								   file fullName.
-								   self class advice }) ]
+		  do: [ :error | self refuseFor: 'it lacks the function OrtGetApiBase, or a library that it needs is absent' ]
+]
+
+{ #category : 'private' }
+ORTLibrary >> baseSymbolName [
+
+	^ 'OrtGetApiBase'
 ]
 
 { #category : 'private' }
@@ -170,23 +175,17 @@ ORTLibrary >> baseTable [
 	function := TFExternalFunction
 		            fromAddress: self baseSymbol
 		            definition: (TFFunctionDefinition parameterTypes: #(  ) returnType: TFBasicType pointer).
-	^ ORTFunctionTable
-		  on: (TFSameThreadRunner uniqueInstance invokeFunction: function withArguments: #(  ))
-		  entries: ORTApiEntry base
+	^ ORTFunctionTable on: (self run: function with: #(  )) entries: ORTApiEntry base
 ]
 
 { #category : 'private' }
-ORTLibrary >> checkTarget [
-	"Loading a library of another system or processor fails without a reason: say it before."
+ORTLibrary >> checkFile [
+	"Loading a library of another system or processor fails without a reason, and loading one that was not copied to its end can end the VM: say it before."
 
 	| targets |
 	targets := (ORTBinaryFormat readFile: file) targets.
-	(targets includes: ORTBinaryFormat thisTarget) ifTrue: [ ^ self ].
-	ORTWrongArchitectureError signal: ('{1} is {2}, and this VM needs a library for {3}. {4}' format: {
-				 file fullName.
-				 (targets ifEmpty: [ 'no native library' ] ifNotEmpty: [ 'a library for ' , (targets joinUsing: ' and ') ]).
-				 ORTBinaryFormat thisTarget.
-				 self class advice })
+	(targets includes: ORTBinaryFormat thisTarget) ifFalse: [ self refuseTargets: targets ].
+	(ORTBinaryFormat damageOf: file) ifNotNil: [ :damage | self refuseFor: damage , '. Copy or download it again' ]
 ]
 
 { #category : 'private' }
@@ -209,13 +208,71 @@ ORTLibrary >> file: aFileReference apiVersion: aNumber [
 	apiVersion := aNumber
 ]
 
+{ #category : 'private' }
+ORTLibrary >> loaderFunction: aName with: parameterTypes [
+
+	^ TFExternalFunction
+		  fromAddress: (ExternalAddress loadSymbol: aName)
+		  definition: (TFFunctionDefinition parameterTypes: parameterTypes returnType: TFBasicType pointer)
+]
+
+{ #category : 'private' }
+ORTLibrary >> refuseFor: aReason [
+
+	ORTLibraryError signal: ('{1} cannot be loaded as ONNX Runtime: {2}. {3}' format: {
+				 file fullName.
+				 aReason.
+				 self class advice })
+]
+
+{ #category : 'private' }
+ORTLibrary >> refuseTargets: targets [
+
+	ORTWrongArchitectureError signal: ('{1} is {2}, and this VM needs a library for {3}. {4}' format: {
+				 file fullName.
+				 (targets ifEmpty: [ 'no native library' ] ifNotEmpty: [ 'a library for ' , (targets joinUsing: ' and ') ]).
+				 ORTBinaryFormat thisTarget.
+				 self class advice })
+]
+
+{ #category : 'private' }
+ORTLibrary >> run: aFunction with: arguments [
+
+	^ TFSameThreadRunner uniqueInstance invokeFunction: aFunction withArguments: arguments
+]
+
+{ #category : 'private' }
+ORTLibrary >> symbolFromUnixLoader [
+	"I call the loader of the system myself. When a library cannot be loaded, the VM looks for the function in those loaded before, and would answer the one of another ONNX Runtime.
+	The functions are found first: finding one makes the loader forget its last error."
+
+	| pointer open find reason path name result |
+	pointer := TFBasicType pointer.
+	open := self loaderFunction: 'dlopen' with: {
+			        pointer.
+			        TFBasicType sint }.
+	find := self loaderFunction: 'dlsym' with: {
+			        pointer.
+			        pointer }.
+	reason := self loaderFunction: 'dlerror' with: #(  ).
+	path := file fullName utf8Encoded copyWith: 0.
+	name := self baseSymbolName utf8Encoded copyWith: 0.
+	result := self run: open with: {
+			          path tfPointerAddress.
+			          self unixLoaderFlags }.
+	result isNull ifFalse: [
+			result := self run: find with: {
+					          result.
+					          name tfPointerAddress } ].
+	result isNull ifTrue: [ self refuseFor: (self run: reason with: #(  )) utf8StringFromCString ].
+	^ result
+]
+
 { #category : 'loading' }
 ORTLibrary >> table [
 	"Load the library and answer its function table, for the version of the C API that I ask for."
 
 	| base address |
-	self checkTarget.
-	self disableTelemetry.
 	base := self baseTable.
 	address := base call: 'GetApi' with: { apiVersion }.
 	address isNull ifTrue: [
@@ -228,6 +285,15 @@ ORTLibrary >> table [
 							 ORTDownloader version.
 							 self class advice }) ].
 	^ ORTFunctionTable on: address entries: ORTApiEntry api
+]
+
+{ #category : 'private' }
+ORTLibrary >> unixLoaderFlags [
+	"RTLD_NOW, so that all is found now or the loading fails, and RTLD_LOCAL, so that nothing else sees the functions of this library."
+
+	^ OSPlatform current isMacOS
+		  ifTrue: [ 2 bitOr: 4 ]
+		  ifFalse: [ 2 ]
 ]
 
 { #category : 'loading' }

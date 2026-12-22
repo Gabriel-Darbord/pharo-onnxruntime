@@ -19,6 +19,19 @@ Class {
 	#tag : 'Native'
 }
 
+{ #category : 'private' }
+ORTLibraryTest >> assertRefused: aFile [
+	"The user chooses this file while a good library is loaded, which must not take its place."
+
+	ORTLibrary path: aFile.
+	self should: [ ORTRuntime current ] raise: ORTLibraryError withExceptionDo: [ :error |
+			{
+				aFile fullName.
+				'cannot be loaded as ONNX Runtime'.
+				'ORTDownloader new download' } do: [ :part | self assert: (error messageText includesSubstring: part) ] ].
+	self should: [ (ORTLibrary on: aFile) version ] raise: ORTLibraryError
+]
+
 { #category : 'running' }
 ORTLibraryTest >> setUp [
 
@@ -63,6 +76,20 @@ ORTLibraryTest >> testFileThatIsNoLibrary [
 ]
 
 { #category : 'tests' }
+ORTLibraryTest >> testLibraryCutShort [
+	"What an interrupted copy leaves. On Linux, loading it would end the VM."
+
+	| file |
+	file := self needLibrary library file.
+	{
+		4096.
+		100000.
+		(file size // 2).
+		(file size - 1) } do: [ :size |
+		self withFileOf: (file binaryReadStreamDo: [ :stream | stream next: size ]) do: [ :copy | self assertRefused: copy ] ]
+]
+
+{ #category : 'tests' }
 ORTLibraryTest >> testLibraryOfAnotherProcessor [
 
 	| file |
@@ -76,6 +103,16 @@ ORTLibraryTest >> testLibraryOfAnotherProcessor [
 ]
 
 { #category : 'tests' }
+ORTLibraryTest >> testLibraryThatTheSystemRefuses [
+	"The header names this system and this processor, and nothing follows. The loader of the system finds the error, on Linux too."
+
+	| bytes |
+	bytes := self needLibrary library file binaryReadStreamDo: [ :stream | stream next: 64 ].
+	bytes replaceFrom: 33 to: 64 with: (ByteArray new: 32).
+	self withFileOf: bytes , (ByteArray new: 5000) do: [ :copy | self assertRefused: copy ]
+]
+
+{ #category : 'tests' }
 ORTLibraryTest >> testLibraryTooOldForTheVersionAsked [
 
 	| library |
@@ -85,6 +122,30 @@ ORTLibraryTest >> testLibraryTooOldForTheVersionAsked [
 				library version.
 				'9999'.
 				'ORTDownloader new download' } do: [ :part | self assert: (error messageText includesSubstring: part) ] ]
+]
+
+{ #category : 'tests' }
+ORTLibraryTest >> testLibraryWithZerosAfterItsHeader [
+	"What is left when a program gave the copy its full size, and was interrupted. On Linux, loading it would end the VM."
+
+	| file |
+	file := self needLibrary library file.
+	{
+		4096.
+		(file size // 2) } do: [ :size |
+			self
+				withFileOf: (file binaryReadStreamDo: [ :stream | stream next: size ]) , (ByteArray new: file size - size)
+				do: [ :copy | self assertRefused: copy ] ]
+]
+
+{ #category : 'tests' }
+ORTLibraryTest >> testLibraryWithoutTheFunction [
+	"A library that loads, but is not ONNX Runtime: one of the VM."
+
+	| file |
+	self needLibrary.
+	file := Smalltalk vm fullPath asFileReference parent allFiles detect: [ :each | each basename includesSubstring: 'FilePlugin' ].
+	self assertRefused: file
 ]
 
 { #category : 'tests' }
@@ -134,4 +195,28 @@ ORTLibraryTest >> testUsageEventsAreOff [
 
 	self needLibrary.
 	self assert: (OSEnvironment current at: 'ORT_DISABLE_TELEMETRY') equals: '1'
+]
+
+{ #category : 'tests' }
+ORTLibraryTest >> testVersionOfALibraryThatIsGone [
+	"The version is the one of what runs, not the one of its file."
+
+	| file runtime |
+	file := self needLibrary library file.
+	runtime := self
+		           withFileOf: (file binaryReadStreamDo: [ :stream | stream upToEnd ])
+		           do: [ :copy | ORTRuntime on: (ORTLibrary on: copy) ].
+	self deny: runtime library file exists.
+	self assert: runtime version equals: ORTRuntime current version
+]
+
+{ #category : 'private' }
+ORTLibraryTest >> withFileOf: bytes do: aBlock [
+	"The loader of the system needs a file on the disk."
+
+	| file |
+	file := FileLocator temp asFileReference / UUID new asString.
+	^ [
+		  file binaryWriteStreamDo: [ :stream | stream nextPutAll: bytes ].
+		  aBlock value: file ] ensure: [ file ensureDelete ]
 ]

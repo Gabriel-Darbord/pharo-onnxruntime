@@ -21,9 +21,53 @@ ORTBinaryFormatTest class >> elfHeaderFor: aProcessor [
 ]
 
 { #category : 'private' }
+ORTBinaryFormatTest >> damageOf: bytes [
+
+	| file |
+	file := FileSystem memory workingDirectory / 'library'.
+	file binaryWriteStreamDo: [ :stream | stream nextPutAll: bytes ].
+	^ ORTBinaryFormat damageOf: file
+]
+
+{ #category : 'private' }
 ORTBinaryFormatTest >> targetsOf: bytes [
 
 	^ (ORTBinaryFormat on: bytes) targets
+]
+
+{ #category : 'tests' }
+ORTBinaryFormatTest >> testDamage [
+	"A table of one segment after the header, a segment of 200 bytes at 100, and a table of two sections at 400."
+
+	| bytes |
+	bytes := (self class elfHeaderFor: 62) , (ByteArray new: 936).
+	self assert: (self damageOf: bytes) isNil.
+	bytes
+		uint64AtOffset: 32 put: 64;
+		uint16AtOffset: 56 put: 1;
+		uint64AtOffset: 64 + 8 put: 100;
+		uint64AtOffset: 64 + 32 put: 200.
+	self assert: (self damageOf: bytes) isNil.
+	self assert: (self damageOf: (bytes first: 300)) isNil.
+	self assert: (self damageOf: (bytes first: 299)) equals: 'it is cut short, with 299 bytes of 300'.
+	self assert: (self damageOf: (bytes first: 100)) equals: 'it is cut short, with 100 bytes of 120'.
+	self assert: (self damageOf: (bytes first: 30)) equals: 'it is cut short, with 30 bytes of 64'.
+	bytes
+		uint64AtOffset: 40 put: 400;
+		uint16AtOffset: 58 put: 64;
+		uint16AtOffset: 60 put: 2.
+	self assert: (self damageOf: (bytes first: 310)) equals: 'it is cut short, with 310 bytes of 528'.
+	self assert: (self damageOf: bytes) equals: 'its end was never written and holds zeros'.
+	bytes at: 400 + 64 + 5 put: 3.
+	self assert: (self damageOf: bytes) isNil
+]
+
+{ #category : 'tests' }
+ORTBinaryFormatTest >> testDamageOfOtherFormats [
+	"The loaders of the other systems look at the file themselves."
+
+	self assert: (self damageOf: #[  ]) isNil.
+	self assert: (self damageOf: #[ 16rCF 16rFA 16rED 16rFE 12 0 0 1 ]) isNil
 ]
 
 { #category : 'tests' }
@@ -60,6 +104,15 @@ ORTBinaryFormatTest >> testOtherFiles [
 		'#!/bin/sh' asByteArray.
 		#[ 16r7F 16r45 16r4C 16r46 ].
 		#[ 16rCA 16rFE 16rBA 16rBE 0 0 0 2 ] } do: [ :bytes | self assertEmpty: (self targetsOf: bytes) ]
+]
+
+{ #category : 'tests' }
+ORTBinaryFormatTest >> testTheLibrariesOfTheVMAreWhole [
+
+	| files |
+	files := Smalltalk vm fullPath asFileReference parent allFiles select: [ :each | each basename includesSubstring: 'Plugin' ].
+	self denyEmpty: files.
+	files do: [ :file | self assert: (ORTBinaryFormat damageOf: file) isNil ]
 ]
 
 { #category : 'tests' }

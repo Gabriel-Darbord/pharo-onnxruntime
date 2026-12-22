@@ -1,9 +1,10 @@
 "
-I read the first bytes of a native library, to know for which system and which processor it was built, without loading it. I know the three formats: ELF (Linux), Mach-O (macOS), also with several processors in one file, and PE (Windows).
+I read the first bytes of a native library, to know for which system and which processor it was built, without loading it. I know the three formats: ELF (Linux), Mach-O (macOS), also with several processors in one file, and PE (Windows). I also see when a file of Linux was not copied to its end.
 
 Example:
 
 	(ORTBinaryFormat readFile: '/usr/lib/libonnxruntime.so' asFileReference) targets. ""#('Linux x64')""
+	ORTBinaryFormat damageOf: '/usr/lib/libonnxruntime.so' asFileReference. ""nil""
 
 Instance variables:
 - header: the first bytes of the file
@@ -18,6 +19,21 @@ Class {
 	#package : 'ONNXRuntime',
 	#tag : 'Native'
 }
+
+{ #category : 'accessing' }
+ORTBinaryFormat class >> damageOf: aFileReference [
+	"What shows that the file was not copied to its end, or nil.
+	Only for the format of Linux. There, the loader trusts the file, and the process dies when a part is missing. The loaders of the other systems refuse such a file."
+
+	^ aFileReference binaryReadStreamDo: [ :stream | (self on: (stream next: 64)) damageIn: stream size: aFileReference size ]
+]
+
+{ #category : 'accessing' }
+ORTBinaryFormat class >> elfMark [
+	"What a file of Linux begins with."
+
+	^ #[ 16r7F 16r45 16r4C 16r46 ]
+]
 
 { #category : 'instance creation' }
 ORTBinaryFormat class >> on: aByteArray [
@@ -57,12 +73,50 @@ ORTBinaryFormat class >> thisTarget [
 			  (self processorNamed: platform processorArchitecture) }
 ]
 
+{ #category : 'accessing' }
+ORTBinaryFormat >> damageIn: aStream size: aSize [
+
+	| expected |
+	(header beginsWith: self class elfMark) ifFalse: [ ^ nil ].
+	expected := self expectedSizeIn: aStream size: aSize.
+	aSize < expected ifTrue: [
+			^ 'it is cut short, with {1} bytes of {2}' format: {
+					  aSize.
+					  expected } ].
+	^ (self lacksSectionsIn: aStream)
+		  ifTrue: [ 'its end was never written and holds zeros' ]
+		  ifFalse: [ nil ]
+]
+
 { #category : 'private' }
 ORTBinaryFormat >> elfTargets [
 
 	^ { ('Linux ' , (self processorOf: (self integerAt: 18 size: 2) in: {
 			    (62 -> 'x64').
 			    (183 -> 'arm64') })) }
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> endOfSegments [
+	"My bytes are a table of segments. Each entry says where the bytes of the segment begin in the file, and how many there are."
+
+	^ (0 to: header size - 1 by: self segmentEntrySize)
+		  inject: 0
+		  into: [ :end :start | end max: (self integerAt: start + 8 size: 8) + (self integerAt: start + 32 size: 8) ]
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> expectedSizeIn: aStream size: aSize [
+	"How many bytes the file must have at least. An ELF header of 64 bits says where two tables are: the segments, which are the parts of the file that are loaded, and the sections, which are often at the end. The file must hold the tables and the segments."
+
+	| start length end |
+	header size < 64 ifTrue: [ ^ 64 ].
+	start := self integerAt: 32 size: 8.
+	length := (self integerAt: 56 size: 2) * self segmentEntrySize.
+	end := start + length max: self sectionsStart + (self sectionCount * self sectionEntrySize).
+	end > aSize ifTrue: [ ^ end ].
+	aStream position: start.
+	^ end max: (self class on: (aStream next: length)) endOfSegments
 ]
 
 { #category : 'initialization' }
@@ -79,6 +133,15 @@ ORTBinaryFormat >> integerAt: anOffset size: aSize [
 ]
 
 { #category : 'private' }
+ORTBinaryFormat >> lacksSectionsIn: aStream [
+	"Some programs give a file its full size before they write it. When they are interrupted, zeros are left at the end, and the last section, which is never empty, is one of them."
+
+	self sectionCount = 0 ifTrue: [ ^ false ].
+	aStream position: self sectionsStart + (self sectionCount - 1 * self sectionEntrySize).
+	^ (aStream next: self sectionEntrySize) allSatisfy: [ :each | each = 0 ]
+]
+
+{ #category : 'private' }
 ORTBinaryFormat >> machOTargetOf: aProcessorType [
 
 	^ 'macOS ' , (self processorOf: aProcessorType in: {
@@ -92,12 +155,37 @@ ORTBinaryFormat >> processorOf: aNumber in: associations [
 	^ associations asDictionary at: aNumber ifAbsent: [ 'processor {1}' format: { aNumber } ]
 ]
 
+{ #category : 'private' }
+ORTBinaryFormat >> sectionCount [
+
+	^ self integerAt: 60 size: 2
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> sectionEntrySize [
+
+	^ self integerAt: 58 size: 2
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> sectionsStart [
+
+	^ self integerAt: 40 size: 8
+]
+
+{ #category : 'private' }
+ORTBinaryFormat >> segmentEntrySize [
+	"The bytes of an entry in the table of segments, in a file of 64 bits."
+
+	^ 56
+]
+
 { #category : 'accessing' }
 ORTBinaryFormat >> targets [
 	"What the library was built for, such as #('macOS arm64'). Empty when it is no library, or a damaged one."
 
 	^ [
-		  (header beginsWith: #[ 16r7F 16r45 16r4C 16r46 ])
+		  (header beginsWith: self class elfMark)
 			  ifTrue: [ self elfTargets ]
 			  ifFalse: [
 					  (header beginsWith: #[ 16rCF 16rFA 16rED 16rFE ])

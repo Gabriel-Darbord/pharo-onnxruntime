@@ -11,6 +11,7 @@ Example:
 
 Instance variables:
 - library: the ORTLibrary I come from
+- version: the version of the release, read when I was loaded
 - table: the functions of the C API
 - environment: the address of the OrtEnv
 - allocator: the address of the default OrtAllocator
@@ -26,7 +27,8 @@ Class {
 		'environment',
 		'allocator',
 		'mutex',
-		'workingSession'
+		'workingSession',
+		'version'
 	],
 	#classInstVars : [
 		'current',
@@ -198,6 +200,7 @@ ORTRuntime >> startOn: aLibrary [
 	| level |
 	library := aLibrary.
 	table := aLibrary table.
+	version := aLibrary version.
 	level := ORTApiDeclarations valueOf: 'ORT_LOGGING_LEVEL_FATAL' in: 'OrtLoggingLevel'.
 	environment := self addressFrom: [ :out |
 			               self call: 'CreateEnv' with: {
@@ -249,8 +252,9 @@ ORTRuntime >> use: aCreation releasedBy: aName during: aBlock [
 
 { #category : 'accessing' }
 ORTRuntime >> version [
+	"The version of the release that I run, such as 1.32.0. Its file may have changed since."
 
-	^ library version
+	^ version
 ]
 
 { #category : 'strings' }
