@@ -89,7 +89,7 @@ ORTOptionalType >> valueFrom: anObject in: aRuntime [
 ]
 
 { #category : 'converting' }
-ORTOptionalType >> valueOnAddress: anAddress of: aRuntime [
+ORTOptionalType >> valueOn: aHandle [
 
-	^ itemType valueOnAddress: anAddress of: aRuntime
+	^ itemType valueOn: aHandle
 ]

@@ -64,7 +64,7 @@ ORTRunQueue class >> busyQueues [
 { #category : 'class initialization' }
 ORTRunQueue class >> initialize [
 
-	busyMutex := Mutex new.
+	busyMutex := ORTMutex new.
 	busyQueues := IdentitySet new.
 	isAccepting := true.
 	SessionManager default registerUserClassNamed: self name
@@ -128,17 +128,15 @@ ORTRunQueue >> abandon [
 
 { #category : 'runs' }
 ORTRunQueue >> add: aRun [
-	"The error is signaled without the mutex: a debugger could stay open on it. I am busy before I look whether the image is being saved. So when a save begins just after that, #shutDown: finds me, waits for the mutex, and sees the run."
+	"Answer nil, or why I do not take the run. I am busy before I look whether the image is being saved. So when a save begins just after that, #shutDown: finds me, waits for the mutex, and sees the run."
 
-	| refusal |
-	refusal := mutex critical: [
-			           | reason |
-			           self class addBusy: self.
-			           reason := self refusal.
-			           reason ifNil: [ runs add: aRun ].
-			           self unfinishedRuns ifEmpty: [ self class removeBusy: self ] ifNotEmpty: [ self ensureDispatcher ].
-			           reason ].
-	refusal ifNotNil: [ ORTRunRefusedError signal: refusal ]
+	^ self critical: [
+			  | refusal |
+			  self class addBusy: self.
+			  refusal := self refusal.
+			  refusal ifNil: [ runs add: aRun ].
+			  self unfinishedRuns ifEmpty: [ self class removeBusy: self ] ifNotEmpty: [ self ensureDispatcher ].
+			  refusal ]
 ]
 
 { #category : 'runs' }
@@ -166,16 +164,16 @@ ORTRunQueue >> capacity: anInteger [
 
 { #category : 'runs' }
 ORTRunQueue >> critical: aBlock [
-	"Evaluate the block while no run changes. It must be short, and must not use the mutex of the runtime: a process that has that one can wait for mine."
+	"Evaluate the block while no run changes, and to its end, also when this process is terminated: nobody sees a change that is half done. The block must be short, must not return from its method, and must not use the mutex of the runtime: a process that has that one can wait for mine."
 
-	^ mutex critical: aBlock
+	^ runtime complete: [ mutex critical: aBlock ]
 ]
 
 { #category : 'private - process' }
 ORTRunQueue >> ensureDispatcher [
-	"Start the process that makes the runs, unless it is there. One that was terminated before its first step could not say it to #replaceDispatcher:."
+	"Start the process that makes the runs, unless it is there."
 
-	mutex critical: [
+	self critical: [
 		(dispatcher isNil or: [ dispatcher isTerminated ]) ifTrue: [ self unfinishedRuns ifNotEmpty: [ self startDispatcher ] ] ]
 ]
 
@@ -183,14 +181,14 @@ ORTRunQueue >> ensureDispatcher [
 ORTRunQueue >> hurry [
 	"Somebody waits at a high priority, so nothing of the image must come before my process."
 
-	mutex critical: [ dispatcher ifNotNil: [ dispatcher priority: Processor activePriority ] ]
+	self critical: [ dispatcher ifNotNil: [ dispatcher priority: Processor activePriority ] ]
 ]
 
 { #category : 'initialization' }
 ORTRunQueue >> initialize [
 
 	super initialize.
-	mutex := Mutex new.
+	mutex := ORTMutex new.
 	runs := OrderedCollection new.
 	capacity := 16
 ]
@@ -199,14 +197,16 @@ ORTRunQueue >> initialize [
 ORTRunQueue >> performNext [
 	"Answer false when there was nothing to do: then the process that asks ends. The current run is still there when its process was terminated."
 
-	mutex critical: [
-			(current isNil and: [ runs isNotEmpty ]) ifTrue: [ current := runs removeFirst ].
-			current ifNil: [
-					dispatcher := nil.
-					self class removeBusy: self.
-					^ false ] ].
-	current perform.
-	mutex critical: [ current := nil ].
+	| run |
+	run := self critical: [
+			       (current isNil and: [ runs isNotEmpty ]) ifTrue: [ current := runs removeFirst ].
+			       current ifNil: [
+					       dispatcher := nil.
+					       self class removeBusy: self ].
+			       current ].
+	run ifNil: [ ^ false ].
+	run perform.
+	self critical: [ current := nil ].
 	^ true
 ]
 
@@ -247,7 +247,13 @@ ORTRunQueue >> remove: aRun [
 ORTRunQueue >> replaceDispatcher: aProcess [
 	"It was terminated, by the process browser for example, although there are runs. Another one takes them over, but not when they come from before a restart."
 
-	mutex critical: [ (dispatcher == aProcess and: [ runtime isValid ]) ifTrue: [ self startDispatcher ] ]
+	self critical: [ (dispatcher == aProcess and: [ runtime isValid ]) ifTrue: [ self startDispatcher ] ]
+]
+
+{ #category : 'accessing' }
+ORTRunQueue >> runtime [
+
+	^ runtime
 ]
 
 { #category : 'initialization' }
@@ -265,16 +271,19 @@ ORTRunQueue >> size [
 
 { #category : 'private - process' }
 ORTRunQueue >> startDispatcher [
-	"The caller holds my mutex. Below the priority of the user interface, long results do not stop it while they are read. The process belongs to the image and not to the test that asks for the first run: a test ends every process that it started."
+	"The caller holds my mutex. The process has a higher priority at first, so it begins at once, and then waits for the mutex: once it began, it cannot be terminated without a successor. Then it goes below the priority of the user interface, so that long results do not stop it while they are read. It must not change its priority itself: Pharo would resume it from another process, also when it was terminated meanwhile.
+	The process belongs to the image and not to the test that asks for the first run: a test ends every process that it started."
 
 	DefaultExecutionEnvironment beActiveDuring: [
 			| process |
 			process := [ [ [ self performNext ] whileTrue ] ifCurtailed: [ self replaceDispatcher: process ] ] newProcess.
 			process
 				name: 'ONNX Runtime runs';
-				priority: Processor userBackgroundPriority.
+				priority: (Processor activePriority + 1 min: Processor highestPriority).
 			dispatcher := process ].
-	dispatcher resume
+	dispatcher
+		resume;
+		priority: Processor userBackgroundPriority
 ]
 
 { #category : 'accessing' }

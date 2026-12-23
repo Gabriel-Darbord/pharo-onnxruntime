@@ -1,5 +1,5 @@
 "
-I ask for runs, and let other processes cancel them, wait too short a time, give up, and close the inputs and the session, all at random moments. Then I check that each run ended once, in a way that somebody asked for, that everybody saw the same end, and that another session still answers right.
+I ask for runs, and let other processes cancel them, wait too short a time, give up, and close the inputs and the session, all at random moments. Processes are also terminated then: some that wait, some that ask for runs, and the one that makes the runs. Then I check that each run ended once, in a way that somebody asked for, that everybody saw the same end, and that another session still answers right.
 
 The seed says what happens and when. The processors decide who wins, so two rounds with the same seed can end in two ways.
 
@@ -40,6 +40,21 @@ ORTRunRaces >> answerAfter: anInteger [
 					  (session evaluate: {
 							   ('steps' -> anInteger).
 							   ('x' -> self matrix) }) at: 'y' ] ]
+]
+
+{ #category : 'private' }
+ORTRunRaces >> askAgainAndAgain: aSession [
+	"Answer a process that asks for runs, and gives each of them up, until it is terminated or the session is closed."
+
+	^ [
+		  [
+			  [
+				  (aSession evaluateAsync: {
+						   ('steps' -> 1).
+						   ('x' -> #( #( 1 ) )) }) cancel.
+				  Processor yield ] repeat ]
+			  on: ORTClosedError , ORTRunRefusedError
+			  do: [ :error | error return ] ] forkAt: Processor userBackgroundPriority + 1
 ]
 
 { #category : 'private' }
@@ -84,7 +99,7 @@ ORTRunRaces >> disturb: aRound closing: tensors [
 
 	| actions run |
 	run := aRound at: #run.
-	actions := OrderedCollection new.
+	actions := self terminationsIn: aRound.
 	actions add: [ tensors do: [ :each | each close ] ].
 	aRound at: #isCancelled put: ((aRound at: #steps) > 1000 or: [ self chance: 2 ]).
 	(aRound at: #isCancelled) ifTrue: [
@@ -92,10 +107,6 @@ ORTRunRaces >> disturb: aRound closing: tensors [
 			(self chance: 4) ifTrue: [ actions add: [ run cancel ] ] ].
 	(self chance: 2) ifTrue: [ actions add: [ (aRound at: #seen) add: (self endOf: run waitingAtMost: 2 milliSeconds) ] ].
 	(self chance: 2) ifTrue: [ actions add: [ (aRound at: #seen) add: (self endOf: run waitingAtMost: 1 minute) ] ].
-	(self chance: 3) ifTrue: [
-			| waiter |
-			waiter := [ run awaitEnd ] forkAt: Processor userBackgroundPriority + 2.
-			actions add: [ waiter terminate ] ].
 	aRound at: #done put: (self fork: actions)
 ]
 
@@ -211,6 +222,7 @@ ORTRunRaces >> startIn: aSession [
 
 	| round steps matrix |
 	round := Dictionary new.
+	round at: #session put: aSession.
 	round at: #steps put: (self stepsToChoose atRandom: random).
 	round at: #isWrong put: (self chance: 6).
 	round at: #isNative put: (self chance: 2).
@@ -241,4 +253,29 @@ ORTRunRaces >> stepsToChoose [
 	"From a run that is over at once to one that takes some milliseconds, and one that takes days."
 
 	^ #( 0 1 30 300 1000 1000000000000 )
+]
+
+{ #category : 'private' }
+ORTRunRaces >> terminateDispatcher [
+	"As the process browser does."
+
+	(ORTRuntime current runQueue instVarNamed: #dispatcher) ifNotNil: [ :process | process terminate ]
+]
+
+{ #category : 'private' }
+ORTRunRaces >> terminationsIn: aRound [
+	"Terminate a process that waits for the run, the one that makes the runs, and one that asks for others."
+
+	| actions |
+	actions := OrderedCollection new.
+	(self chance: 3) ifTrue: [
+			| waiter |
+			waiter := [ (aRound at: #run) awaitEnd ] forkAt: Processor userBackgroundPriority + 2.
+			actions add: [ waiter terminate ] ].
+	(self chance: 3) ifTrue: [ actions add: [ self terminateDispatcher ] ].
+	(self chance: 3) ifTrue: [
+			| asker |
+			asker := self askAgainAndAgain: (aRound at: #session).
+			actions add: [ asker terminate ] ].
+	^ actions
 ]

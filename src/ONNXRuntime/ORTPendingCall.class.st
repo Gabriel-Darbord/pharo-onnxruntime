@@ -45,7 +45,7 @@ ORTPendingCall >> arguments [
 { #category : 'private' }
 ORTPendingCall >> forgetSemaphore [
 
-	Smalltalk unregisterExternalObject: semaphore
+	ORTMutex insist: [ Smalltalk unregisterExternalObject: semaphore ]
 ]
 
 { #category : 'testing' }
@@ -88,8 +88,11 @@ ORTPendingCall >> start [
 
 	semaphore := Semaphore new.
 	[
-	task := worker executeFunction: function withArguments: marshalled usingSemaphore: (Smalltalk registerExternalObject: semaphore) ]
-		ifCurtailed: [ self forgetSemaphore ]
+		task := worker
+			        executeFunction: function
+			        withArguments: marshalled
+			        usingSemaphore: (ORTMutex insist: [ Smalltalk registerExternalObject: semaphore ]) ] ifCurtailed: [
+		self forgetSemaphore ]
 ]
 
 { #category : 'calling' }

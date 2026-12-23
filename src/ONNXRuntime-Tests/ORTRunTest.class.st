@@ -78,6 +78,12 @@ ORTRunTest >> setUp [
 ]
 
 { #category : 'private' }
+ORTRunTest >> squaresInput [
+
+	^ #( #( 1 2 ) #( 3 4 ) #( 5 6 ) )
+]
+
+{ #category : 'private' }
 ORTRunTest >> sumOfRows [
 
 	^ #( #( 2.0 4.0 ) )
@@ -91,6 +97,13 @@ ORTRunTest >> tearDown [
 			(queue cancelAllBecause: 'the test is over') do: [ :each | each awaitEnd ].
 			queue capacity: 16 ].
 	super tearDown
+]
+
+{ #category : 'private' }
+ORTRunTest >> terminateDispatcher [
+	"As the process browser does."
+
+	(queue instVarNamed: #dispatcher) ifNotNil: [ :process | process terminate ]
 ]
 
 { #category : 'tests - cancelling' }
@@ -353,6 +366,30 @@ ORTRunTest >> testFailureOfEachCall [
 			self assert: number > 20 ]
 ]
 
+{ #category : 'tests - queue' }
+ORTRunTest >> testFinalizerIsNotSkipped [
+	"A process is terminated while it gives a finalizer to an object, and another process uses the registry of Pharo. The object has its finalizer all the same."
+
+	| owner handle isOver isTerminated waiter |
+	owner := Object new.
+	handle := ORTHandle new
+		          runtime: queue runtime
+		          address: nil
+		          releaser: 'ReleaseValue'
+		          description: 'tensor';
+		          yourself.
+	isOver := Semaphore new.
+	isTerminated := Semaphore new.
+	[ FinalizationRegistry default protected: [ isOver wait ] ] forkAt: Processor activePriority + 1.
+	waiter := [ [ ] ensure: [ handle releaseAfter: owner ] ] forkAt: Processor activePriority + 1.
+	[
+		waiter terminate.
+		isTerminated signal ] forkAt: Processor activePriority + 1.
+	isOver signal.
+	self deny: (isTerminated waitTimeoutSeconds: 5).
+	self assert: (FinalizationRegistry default includes: owner)
+]
+
 { #category : 'tests - ownership' }
 ORTRunTest >> testForgottenReferences [
 	"The test of ONNX Runtime 1.32.0 for the lifetime of the inputs, the options and the session of a run, with its model, its inputs and its answers. Another run comes first, so that everything is forgotten before this one starts.
@@ -444,6 +481,47 @@ ORTRunTest >> testInputsAreReadBeforeTheAnswer [
 					fromTensor discard ] ]
 ]
 
+{ #category : 'tests - waiting' }
+ORTRunTest >> testLongResultStopsNobody [
+	"The arrays of a large result are made without the mutex of the runtime. So a process that cancels a run, or asks for one, does not wait for them."
+
+	ORTSession onBytes: ORTTestModels repeatedProduct do: [ :session |
+			| run mutex looks locked |
+			mutex := ORTRuntime current instVarNamed: #mutex.
+			looks := locked := 0.
+			run := session evaluateAsync: {
+					       ('steps' -> 0).
+					       ('x' -> (Array new: 1500 withAll: (Array new: 1500 withAll: 0.5))) }.
+			[ run isFinished or: [ (run instVarNamed: #values) isNotNil ] ] whileFalse: [ 1 milliSecond wait ].
+			[ run isFinished ] whileFalse: [
+					looks := looks + 1.
+					mutex tryEnterCritical: [ ] ifLocked: [ locked := locked + 1 ].
+					1 milliSecond wait ].
+			self assert: (run wait at: 'y') size equals: 1500.
+			self assert: looks > 10.
+			self assert: locked * 4 < looks ]
+]
+
+{ #category : 'tests - queue' }
+ORTRunTest >> testMutexIsNotSkipped [
+	"A process is terminated in an unwind block, while it waits for the mutex. The block of the mutex is evaluated all the same."
+
+	| mutex isOver isDone isTerminated waiter |
+	mutex := ORTMutex new.
+	isOver := Semaphore new.
+	isTerminated := Semaphore new.
+	isDone := false.
+	[ mutex critical: [ isOver wait ] ] forkAt: Processor activePriority + 1.
+	waiter := [ [ ] ensure: [ mutex critical: [ isDone := true ] ] ] forkAt: Processor activePriority + 1.
+	[
+		waiter terminate.
+		isTerminated signal ] forkAt: Processor activePriority + 1.
+	self deny: isDone.
+	isOver signal.
+	self deny: (isTerminated waitTimeoutSeconds: 5).
+	self assert: isDone
+]
+
 { #category : 'tests - results' }
 ORTRunTest >> testNativeValues [
 	"An absent value is an input like the others."
@@ -518,9 +596,9 @@ ORTRunTest >> testRunOfAnotherProcess [
 		       frame: (ORTRunFrame new
 				        runtime: runtime session: nil;
 				        yourself)
-		       handles: #(  ) answersNativeValues: false;
+		       answersNativeValues: false;
 		       yourself.
-	run submit.
+	self assert: (run submitHolding: #(  )) isNil.
 	self assert: (ORTRunQueue busyQueues includes: runtime runQueue).
 	ORTRunQueue startUp: true.
 	self assertEmpty: ORTRunQueue busyQueues.
@@ -605,6 +683,35 @@ ORTRunTest >> testSomeOutputs [
 ]
 
 { #category : 'tests - waiting' }
+ORTRunTest >> testTerminatedAsker [
+	"A process that asks for runs is terminated at any moment. A run that is in the queue holds its inputs then, and nothing is left of the others."
+
+	| ledger random |
+	self timeLimit: 1 minute.
+	random := Random seed: 7.
+	ledger := ORTLedgerTable watch: [
+			          self withProducts: [ :session |
+					          | first |
+					          first := session evaluateAsync: self endlessProduct.
+					          300 timesRepeat: [
+							          | asker |
+							          asker := [
+								                   [
+									                   (session evaluateAsync: {
+											                    ('steps' -> 1).
+											                    ('x' -> #( #( 1 ) )) }) cancel ] repeat ] forkAt: Processor activePriority - 1.
+							          (Duration microSeconds: (random nextInteger: 3000)) wait.
+							          asker terminate.
+							          (queue unfinishedRuns copyWithout: first) do: [ :each |
+									          self assert: (each instVarNamed: #handles) size equals: 3.
+									          each cancel ] ].
+					          self assert: queue unfinishedRuns equals: { first }.
+					          first cancel ].
+			          self collectGarbage ].
+	self assertBalanced: ledger
+]
+
+{ #category : 'tests - waiting' }
 ORTRunTest >> testTerminatedDispatcher [
 	"The process of the queue can be terminated from outside, as a test runner does at the end of a test. Another one takes over, and the native work goes on."
 
@@ -614,10 +721,40 @@ ORTRunTest >> testTerminatedDispatcher [
 			next := session evaluateAsync: (self productOf: 1).
 			self waitUntilRunning: run.
 			3 timesRepeat: [
-					(queue instVarNamed: #dispatcher) terminate.
+					self terminateDispatcher.
 					5 milliSeconds wait ].
 			self assert: run wait equals: (session evaluate: (self productOf: 20000)).
 			self assert: next wait equals: (session evaluate: (self productOf: 1)) ]
+]
+
+{ #category : 'tests - waiting' }
+ORTRunTest >> testTerminatedDispatcherWhileItReads [
+	"The process of the queue is terminated again and again, at any moment. Each run still gives its answer, and each native value is released once."
+
+	| ledger random |
+	self timeLimit: 1 minute.
+	random := Random seed: 7.
+	queue capacity: 40.
+	ledger := ORTLedgerTable watch: [
+			          ORTSession onBytes: ORTTestModels squares do: [ :session |
+					          20 timesRepeat: [
+							          | runs |
+							          runs := (1 to: 40) collect: [ :index |
+									                  index even
+										                  ifTrue: [ session evaluateAsync: { ('X' -> self squaresInput) } ]
+										                  ifFalse: [
+										                  ORTTensor from: self squaresInput type: #float do: [ :tensor | session runAsync: { ('X' -> tensor) } ] ] ].
+							          6 timesRepeat: [
+									          (Duration microSeconds: (random nextInteger: 3000)) wait.
+									          self terminateDispatcher ].
+							          runs withIndexDo: [ :run :index |
+									          | answer |
+									          answer := (run waitAtMost: 20 seconds) at: 'Y'.
+									          index even ifFalse: [ answer := answer asPharoValue ].
+									          self assert: answer equals: #( #( 1.0 4.0 ) #( 9.0 16.0 ) #( 25.0 36.0 ) ).
+									          run discard ] ] ].
+			          self collectGarbage ].
+	self assertBalanced: ledger
 ]
 
 { #category : 'tests - waiting' }

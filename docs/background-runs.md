@@ -74,7 +74,8 @@ run waitAtMost: 2 seconds ifTimedOut: [ run cancel. nil ]
 ```
 
 You can terminate a process that waits. This changes nothing for the run, nor for
-the other processes that wait.
+the other processes that wait. You can also terminate a process that asks for runs: a
+run that is in the queue goes on, and nothing is left of the others.
 
 When the run fails, `wait` signals the same error as `evaluate:` would, with the
 function, the code and the message of ONNX Runtime. Each process that waits gets a
@@ -82,9 +83,9 @@ copy of its own.
 
 ## Cancelling
 
-`cancel` does not wait. It answers `true` when nobody will get a result, and `false`
-when the run had completed or failed before. After `true`, `wait` signals an
-`ORTRunCancelledError`.
+`cancel` does not wait, also when the results of another run are being read. It
+answers `true` when nobody will get a result, and `false` when the run had completed
+or failed before. After `true`, `wait` signals an `ORTRunCancelledError`.
 
 | When the cancel comes | What happens |
 | --- | --- |
@@ -155,8 +156,9 @@ native thread, and nothing is saved.
   image.
 - Changing large arrays into tensors, and tensors into arrays. This is work in Pharo:
   other processes of the same priority wait during it. The queue reads the results at
-  a lower priority than the one of the windows. Large inputs are better given as an
-  `ORTTensor`, with `runAsync:`.
+  a lower priority than the one of the windows, and other processes can ask for runs
+  and cancel them meanwhile. Large inputs are better given as an `ORTTensor`, with
+  `runAsync:`.
 - `evaluate:` and `run:`.
 
 ## Why a thread of Pharo

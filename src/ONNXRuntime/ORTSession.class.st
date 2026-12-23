@@ -191,12 +191,14 @@ ORTSession >> file: aFileReference options: anORTSessionOptions [
 ]
 
 { #category : 'private' }
-ORTSession >> frameAt: anAddress inputs: aDictionary outputs: names of: aRuntime [
-	"The caller holds the mutex of the runtime."
+ORTSession >> frameFor: aDictionary outputs: names [
+	"The caller holds the mutex of my runtime."
 
+	| runtime |
+	runtime := handle runtime.
 	^ ORTRunFrame new
-		  runtime: aRuntime session: anAddress;
-		  inputs: (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value addressFor: aRuntime ] ])
+		  runtime: runtime session: handle address;
+		  inputs: (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value addressFor: runtime ] ])
 		  named: aDictionary keys;
 		  outputs: (names collect: [ :each | self outputNamed: each ]);
 		  yourself
@@ -316,11 +318,11 @@ ORTSession >> openWith: aBlock [
 	runtime critical: [
 			handle := options in: runtime do: [ :address |
 					          runtime
-						          own: (runtime addressFrom: [ :out | aBlock value: runtime value: address value: out ])
+						          own: [ runtime addressFrom: [ :out | aBlock value: runtime value: address value: out ] ]
 						          releasedBy: 'ReleaseSession'
 						          named: 'session'
 						          for: self ].
-			[ self readInputsAndOutputs ] ifCurtailed: [ self close ] ]
+			[ self readInputsAndOutputs ] ifCurtailed: [ handle releaseIfOpen ] ]
 ]
 
 { #category : 'accessing' }
@@ -391,17 +393,15 @@ ORTSession >> run: aDictionary [
 ORTSession >> run: aDictionary outputs: names [
 	"The same for some of the outputs. The model then computes only what they need."
 
-	| values |
+	| values runtime |
 	values := self inputsFrom: aDictionary outputs: names.
-	^ self withAddress: [ :address :runtime |
-			  | frame |
-			  frame := self
-				           frameAt: address
-				           inputs: values
-				           outputs: names
-				           of: runtime.
-			  runtime call: 'Run' with: (frame argumentsWithOptions: nil).
-			  frame takeOutputs ]
+	runtime := handle runtime.
+	^ runtime complete: [
+			  runtime critical: [
+					  | frame |
+					  frame := self frameFor: values outputs: names.
+					  runtime call: 'Run' with: (frame argumentsWithOptions: nil).
+					  frame takeOutputs ] ]
 ]
 
 { #category : 'running in the background' }
@@ -419,23 +419,16 @@ ORTSession >> runAsync: aDictionary outputs: names [
 
 { #category : 'private' }
 ORTSession >> submit: aDictionary outputs: names answeringNativeValues: aBoolean [
+	"The frame asks for every address, so an error comes before anything is held. The refusal is signaled without the mutex: a debugger could stay open on it."
 
-	| values run |
+	| values runtime run refusal |
 	values := self inputsFrom: aDictionary outputs: names.
-	run := self withAddress: [ :address :runtime |
-			       | frame |
-			       "It asks for every address, so nothing is held when one is closed."
-			       frame := self
-				                frameAt: address
-				                inputs: values
-				                outputs: names
-				                of: runtime.
-			       ORTRun new
-				       frame: frame
-				       handles: (values values collect: [ :each | each holdFor: runtime ]) , { handle hold }
-				       answersNativeValues: aBoolean;
-				       yourself ].
-	run submit.
+	runtime := handle runtime.
+	run := ORTRun new.
+	refusal := runtime critical: [
+			           run frame: (self frameFor: values outputs: names) answersNativeValues: aBoolean.
+			           run submitHolding: (values values collect: [ :each | each handleFor: runtime ]) , { handle } ].
+	refusal ifNotNil: [ ORTRunRefusedError signal: refusal ].
 	^ run
 ]
 
@@ -472,21 +465,22 @@ ORTSession >> valueOf: anObject for: aString in: aRuntime [
 
 { #category : 'calling' }
 ORTSession >> withAddress: aBlock [
-	"Evaluate the block with my address and my runtime, while nobody can close me."
+	"Evaluate the block with my address and my runtime. When another process closes me meanwhile, the model stays until the block returns."
 
-	| runtime |
-	runtime := handle runtime.
-	^ runtime critical: [ aBlock value: handle address value: runtime ]
+	^ handle holdDuring: aBlock
 ]
 
 { #category : 'private' }
 ORTSession >> withValuesOf: aDictionary do: aBlock [
-	"Evaluate the block with the native values of these Pharo objects, which are closed afterwards. They are made with the library that opened me, which may no longer be the current one."
+	"Evaluate the block with the native values of these Pharo objects, which are closed afterwards. They are made with the library that opened me, which may no longer be the current one. When this process is terminated, the dictionary must not be half changed."
 
 	| values runtime |
 	runtime := self withAddress: [ :address :mine | mine ].
 	values := OrderedDictionary new.
 	^ [
-		  aDictionary asDictionary keysAndValuesDo: [ :name :object | values at: name put: (self valueOf: object for: name in: runtime) ].
+		  aDictionary asDictionary keysAndValuesDo: [ :name :object |
+				  | value |
+				  value := self valueOf: object for: name in: runtime.
+				  runtime complete: [ values at: name put: value ] ].
 		  aBlock value: values ] ensure: [ values do: [ :each | each close ] ]
 ]

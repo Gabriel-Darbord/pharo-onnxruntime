@@ -156,10 +156,10 @@ ORTTensorType >> valueFrom: anObject in: aRuntime [
 ]
 
 { #category : 'converting' }
-ORTTensorType >> valueOnAddress: anAddress of: aRuntime [
+ORTTensorType >> valueOn: aHandle [
 
 	^ ORTTensor new
-		  address: anAddress of: aRuntime type: self;
+		  take: aHandle type: self;
 		  yourself
 ]
 

@@ -119,8 +119,8 @@ ORTValueType >> valueFrom: anObject in: aRuntime [
 ]
 
 { #category : 'converting' }
-ORTValueType >> valueOnAddress: anAddress of: aRuntime [
-	"The object that owns the native value at the address, which is of my type."
+ORTValueType >> valueOn: aHandle [
+	"The object that owns the native value of this handle, which is of my type."
 
 	self subclassResponsibility
 ]

@@ -139,10 +139,10 @@ ORTMapType >> valueFrom: anObject in: aRuntime [
 ]
 
 { #category : 'converting' }
-ORTMapType >> valueOnAddress: anAddress of: aRuntime [
+ORTMapType >> valueOn: aHandle [
 
 	self checkSupported.
 	^ ORTMap new
-		  address: anAddress of: aRuntime type: self;
+		  take: aHandle type: self;
 		  yourself
 ]

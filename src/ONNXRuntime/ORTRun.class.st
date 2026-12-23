@@ -21,7 +21,10 @@ Instance variables:
 - answersNativeValues: whether I answer ORTValues, and not Pharo objects
 - options: the address of my own run options, which a cancel marks, or nil
 - call: the ORTPendingCall, or nil before it starts
-- isCollecting: whether a process began to read what the function answered
+- hasReturned: whether what the function answered was taken over
+- values: the native values that it answered, from the name of each output, or nil
+- answer: the same, or the Pharo objects made of them, until the end
+- failure: the error that ended the work, or nil
 - cancelReason: a string once somebody cancelled me, empty when there is nothing to add to it
 - state: #queued, #running, #completed, #failed or #cancelled
 - outcome: at the end, a dictionary or an error
@@ -37,11 +40,14 @@ Class {
 		'answersNativeValues',
 		'options',
 		'call',
-		'isCollecting',
 		'cancelReason',
 		'state',
 		'outcome',
-		'waiters'
+		'waiters',
+		'values',
+		'answer',
+		'failure',
+		'hasReturned'
 	],
 	#category : 'ONNXRuntime-Sessions',
 	#package : 'ONNXRuntime',
@@ -70,13 +76,10 @@ ORTRun >> awaitEndFor: aDuration [
 
 	| semaphore |
 	semaphore := Semaphore new.
-	queue critical: [
-			self isFinished ifTrue: [ ^ true ].
-			waiters add: semaphore.
-			queue ensureDispatcher ].
 	^ [
-		  aDuration ifNil: [ semaphore wait ] ifNotNil: [ semaphore waitTimeoutMilliseconds: aDuration asMilliSeconds ].
-		  self isFinished ] ensure: [ queue critical: [ waiters remove: semaphore ifAbsent: [ ] ] ]
+		  (self isFinishedOrSignals: semaphore) or: [
+				  aDuration ifNil: [ semaphore wait ] ifNotNil: [ semaphore waitTimeoutMilliseconds: aDuration asMilliSeconds ].
+				  self isFinished ] ] ensure: [ queue critical: [ waiters remove: semaphore ifAbsent: [ ] ] ]
 ]
 
 { #category : 'cancelling' }
@@ -89,44 +92,41 @@ ORTRun >> cancel [
 
 { #category : 'cancelling' }
 ORTRun >> cancelBecause: aString [
+	"A run that leaves the queue ends before it lets go of its inputs, so nobody sees it out of the queue and not ended."
 
-	| hasLeft |
-	hasLeft := false.
-	[
-		queue critical: [
-				self isFinished ifTrue: [ ^ state = #cancelled ].
-				self isCancelAsked ifFalse: [
-						cancelReason := aString.
-						self interrupt ].
-				hasLeft := queue remove: self ] ] ensure: [
-			hasLeft ifTrue: [
-					self letGo.
-					self endCancelledWith: nil ] ].
-	^ true
+	^ queue runtime complete: [
+			  | hasLeft isCancelled |
+			  hasLeft := false.
+			  isCancelled := queue critical: [
+					                 self isFinished ifFalse: [
+							                 self isCancelAsked ifFalse: [
+									                 cancelReason := aString.
+									                 self interrupt ].
+							                 hasLeft := queue remove: self.
+							                 hasLeft ifTrue: [ self endCancelledWith: nil ] ].
+					                 self isCancelAsked ].
+			  hasLeft ifTrue: [ self letGo ].
+			  isCancelled ]
 ]
 
 { #category : 'private - ending' }
 ORTRun >> closeValuesOf: aDictionary [
+	"Nil when the function answered nothing."
 
-	aDictionary do: [ :each | each closeIfOpen ]
+	aDictionary ifNotNil: [ aDictionary do: [ :each | each closeIfOpen ] ]
 ]
 
 { #category : 'private - running' }
-ORTRun >> collect [
-	"What the function answered, once it returned. Signal its error when there is one. What nobody gets is released."
+ORTRun >> convert [
+	"Make Pharo objects of what the function answered, when they are asked for. The native values stay until #finish."
 
-	isCollecting ifTrue: [ ORTError signal: 'The process that read the results was terminated.' ].
-	isCollecting := true.
-	^ [
-		  frame runtime critical: [ frame runtime table finish: call ].
-		  self isCancelAsked
-			  ifTrue: [
-					  frame releaseOutputs.
-					  nil ]
-			  ifFalse: [
-					  answersNativeValues
-						  ifTrue: [ frame takeOutputs ]
-						  ifFalse: [ ORTRunFrame pharoValuesOf: frame takeOutputs ] ] ] ifCurtailed: [ frame releaseOutputs ]
+	(values isNil or: [ self isCancelAsked ]) ifTrue: [ ^ self ].
+	answersNativeValues ifTrue: [ ^ answer := values ].
+	answer := [ ORTRunFrame convert: values ]
+		          on: Error
+		          do: [ :error |
+				          failure := error.
+				          nil ]
 ]
 
 { #category : 'cancelling' }
@@ -141,11 +141,11 @@ ORTRun >> discard [
 ORTRun >> endAs: aSymbol with: anObject [
 
 	queue critical: [
-			self isFinished ifTrue: [ ^ self ].
-			outcome := anObject.
-			state := aSymbol.
-			frame := nil.
-			waiters do: [ :each | each signal ] ]
+			self isFinished ifFalse: [
+					outcome := anObject.
+					state := aSymbol.
+					frame := values := answer := failure := nil.
+					waiters do: [ :each | each signal ] ] ]
 ]
 
 { #category : 'private - ending' }
@@ -157,21 +157,31 @@ ORTRun >> endCancelledWith: anError [
 ]
 
 { #category : 'private - ending' }
-ORTRun >> endWith: aDictionary failure: anError [
-	"The race with #cancel is decided here, once. The values that nobody gets are closed before I end, and without the mutex of my queue."
+ORTRun >> endUnlessCancelled [
+	"Answer whether I ended."
 
-	queue critical: [
-			self isCancelAsked ifFalse: [
-				^ anError ifNil: [ self endAs: #completed with: aDictionary ] ifNotNil: [ self endAs: #failed with: anError ] ] ].
-	(answersNativeValues and: [ aDictionary isNotNil ]) ifTrue: [ self closeValuesOf: aDictionary ].
-	self endCancelledWith: anError
+	^ queue critical: [
+			  self isCancelAsked ifFalse: [
+				  failure ifNil: [ self endAs: #completed with: answer ] ifNotNil: [ self endAs: #failed with: failure ] ].
+			  self isFinished ]
+]
+
+{ #category : 'private - ending' }
+ORTRun >> finish [
+	"Let go of everything, then end. The race with #cancel is decided here, once. The values that nobody gets are closed before I end, and without the mutex of my queue."
+
+	queue runtime complete: [
+			self letGo.
+			answer == values ifFalse: [ self closeValuesOf: values ].
+			self endUnlessCancelled ifFalse: [
+					self closeValuesOf: values.
+					self endCancelledWith: failure ] ]
 ]
 
 { #category : 'initialization' }
-ORTRun >> frame: anORTRunFrame handles: aCollection answersNativeValues: aBoolean [
+ORTRun >> frame: anORTRunFrame answersNativeValues: aBoolean [
 
 	frame := anORTRunFrame.
-	handles := aCollection asOrderedCollection.
 	answersNativeValues := aBoolean.
 	queue := frame runtime runQueue
 ]
@@ -188,16 +198,17 @@ ORTRun >> initialize [
 
 	super initialize.
 	state := #queued.
-	isCollecting := false.
+	handles := OrderedCollection new.
+	hasReturned := false.
 	waiters := OrderedCollection new
 ]
 
 { #category : 'private - cancelling' }
 ORTRun >> interrupt [
-	"Mark my run options, which ONNX Runtime reads between two operators. This is the only call that is made while another thread works with the same object, and it only writes that mark. The caller holds the mutex of my queue, so the options are not released meanwhile. The mutex of the runtime is not needed: another process could hold it for a long time."
+	"Mark my run options, which ONNX Runtime reads between two operators. This is the only call that is made while another thread works with the same object, and it only writes that mark. The caller holds the mutex of my queue, so the options are not released meanwhile. The mutex of the runtime is not needed."
 
-	(self hasStarted and: [ options isNotNil and: [ frame runtime isValid ] ]) ifTrue: [
-		frame runtime table call: 'RunOptionsSetTerminate' with: { options } ]
+	(self hasStarted and: [ options isNotNil and: [ queue runtime isValid ] ]) ifTrue: [
+		queue runtime table call: 'RunOptionsSetTerminate' with: { options } ]
 ]
 
 { #category : 'testing' }
@@ -213,6 +224,17 @@ ORTRun >> isFinished [
 	^ #( #completed #failed #cancelled ) includes: state
 ]
 
+{ #category : 'private - waiting' }
+ORTRun >> isFinishedOrSignals: aSemaphore [
+	"Answer whether I ended. When I did not, I signal the semaphore at my end."
+
+	^ queue critical: [
+			  self isFinished ifFalse: [
+					  waiters add: aSemaphore.
+					  queue ensureDispatcher ].
+			  self isFinished ]
+]
+
 { #category : 'private - ending' }
 ORTRun >> letGo [
 	"No native code uses my options, the session or the inputs any more."
@@ -223,7 +245,7 @@ ORTRun >> letGo [
 			            address := options.
 			            options := nil.
 			            address ].
-	(released isNotNil and: [ frame runtime isValid ]) ifTrue: [ frame runtime call: 'ReleaseRunOptions' with: { released } ].
+	(released isNotNil and: [ queue runtime isValid ]) ifTrue: [ queue runtime call: 'ReleaseRunOptions' with: { released } ].
 	[ handles isEmpty ] whileFalse: [ handles removeFirst letGo ]
 ]
 
@@ -238,19 +260,15 @@ ORTRun >> outcome [
 
 { #category : 'private - running' }
 ORTRun >> perform [
-	"What the process of my queue does. When it is terminated, its successor sends this again. It then waits for the call that goes on, and starts nothing twice."
+	"What the process of my queue does. When it is terminated, its successor sends this again. Each step goes to its end once it began, and is not done twice. Only #convert takes long: it can be cut, and then begins again."
 
-	| values failure |
 	self isFinished ifTrue: [ ^ self ].
-	[
-		self start.
-		self hasStarted ifTrue: [
-				call wait.
-				values := self collect ] ]
-		on: Error
-		do: [ :error | failure := error ].
-	self letGo.
-	self endWith: values failure: failure
+	self start.
+	self hasStarted ifTrue: [
+			call wait.
+			self take.
+			self convert ].
+	self finish
 ]
 
 { #category : 'printing' }
@@ -267,13 +285,14 @@ ORTRun >> printOn: aStream [
 ORTRun >> start [
 	"Begin the native work, unless somebody cancelled me before."
 
-	self hasStarted ifTrue: [ ^ self ].
-	options ifNil: [ options := frame runtime addressFrom: [ :out | frame runtime call: 'CreateRunOptions' with: { out } ] ].
-	queue critical: [
-			self isCancelAsked ifFalse: [
-					call := frame runtime table pendingCall: 'Run' with: (frame argumentsWithOptions: options) in: queue worker.
-					call start.
-					state := #running ] ]
+	(self hasStarted or: [ failure isNotNil or: [ self isCancelAsked ] ]) ifTrue: [ ^ self ].
+	self step: [
+			options ifNil: [ options := queue runtime addressFrom: [ :out | queue runtime call: 'CreateRunOptions' with: { out } ] ].
+			queue critical: [
+					self isCancelAsked ifFalse: [
+							call := queue runtime table pendingCall: 'Run' with: (frame argumentsWithOptions: options) in: queue worker.
+							call start.
+							state := #running ] ] ]
 ]
 
 { #category : 'accessing' }
@@ -283,11 +302,41 @@ ORTRun >> state [
 	^ state
 ]
 
-{ #category : 'initialization' }
-ORTRun >> submit [
-	"Go into the queue. When it refuses me, I let go of everything."
+{ #category : 'private - running' }
+ORTRun >> step: aBlock [
+	"Evaluate the block to its end, and keep its error."
 
-	[ queue add: self ] ifCurtailed: [ self letGo ]
+	queue runtime complete: [
+			aBlock
+				on: Error
+				do: [ :error | failure := error ] ]
+]
+
+{ #category : 'initialization' }
+ORTRun >> submitHolding: aCollection [
+	"Hold these handles and go into the queue. Answer nil, or why the queue refuses me: then I let go of everything. The caller holds the mutex of the runtime, and can be terminated at any time: I hold the handles as long as I am in the queue."
+
+	^ queue runtime complete: [
+			  | refusal |
+			  aCollection do: [ :each |
+					  each hold.
+					  handles add: each ].
+			  refusal := queue add: self.
+			  refusal ifNotNil: [ self letGo ].
+			  refusal ]
+]
+
+{ #category : 'private - running' }
+ORTRun >> take [
+	"Own what the function answered, once it returned, or keep its error. What nobody gets is released."
+
+	hasReturned ifTrue: [ ^ self ].
+	self step: [
+			hasReturned := true.
+			queue runtime critical: [ queue runtime table finish: call ].
+			self isCancelAsked
+				ifTrue: [ frame releaseOutputs ]
+				ifFalse: [ values := frame takeOutputs ] ]
 ]
 
 { #category : 'waiting' }

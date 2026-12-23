@@ -61,7 +61,8 @@ Closing it again does too. `isClosed` tells whether it is closed. What a session
 said of its `inputs` and `outputs` is still there, because it is in the image.
 
 A native call and the check before it are one step for the other processes of the
-image. So a process cannot close a tensor while another one reads it.
+image. When a process closes a tensor that another one reads, the tensor is closed at
+once for everybody, and its memory is released after the read.
 
 ## When the image starts again
 

@@ -41,16 +41,21 @@ Class {
 }
 
 { #category : 'converting' }
-ORTRunFrame class >> pharoValuesOf: aDictionary [
-	"The same outputs as Pharo objects. The native ones are closed."
+ORTRunFrame class >> convert: aDictionary [
+	"The same outputs as Pharo objects. The native ones stay open."
 
 	| values |
 	values := OrderedDictionary new.
-	[
 	aDictionary keysAndValuesDo: [ :output :value |
-		values at: output put: (ORTError atOutput: output during: [ value asPharoValue ]) ] ] ensure: [
-		aDictionary do: [ :each | each close ] ].
+		values at: output put: (ORTError atOutput: output during: [ value asPharoValue ]) ].
 	^ values
+]
+
+{ #category : 'converting' }
+ORTRunFrame class >> pharoValuesOf: aDictionary [
+	"The same outputs as Pharo objects. The native ones are closed."
+
+	^ [ self convert: aDictionary ] ensure: [ aDictionary do: [ :each | each close ] ]
 ]
 
 { #category : 'calling' }
@@ -121,7 +126,7 @@ ORTRunFrame >> takeAddressAt: anIndex [
 
 { #category : 'outputs' }
 ORTRunFrame >> takeOutputs [
-	"A dictionary from the name of each output to its ORTValue, which belongs to the caller. When one of them cannot be read, I release them all."
+	"A dictionary from the name of each output to its ORTValue, which belongs to the caller. When one of them cannot be read, I release them all. The caller sends this in ORTRuntime>>#complete:."
 
 	| values |
 	values := OrderedDictionary new.

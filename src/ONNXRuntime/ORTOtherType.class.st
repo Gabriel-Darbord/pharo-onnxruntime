@@ -64,7 +64,7 @@ ORTOtherType >> valueFrom: anObject in: aRuntime [
 ]
 
 { #category : 'converting' }
-ORTOtherType >> valueOnAddress: anAddress of: aRuntime [
+ORTOtherType >> valueOn: aHandle [
 
 	self checkSupported
 ]

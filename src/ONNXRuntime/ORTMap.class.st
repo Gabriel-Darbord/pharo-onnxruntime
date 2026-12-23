@@ -48,14 +48,6 @@ ORTMap class >> from: aDictionary type: aMapType in: aRuntime [
 		  yourself
 ]
 
-{ #category : 'initialization' }
-ORTMap >> address: anAddress of: aRuntime type: aMapType [
-	"Take a native map of this type."
-
-	valueType := aMapType.
-	self own: anAddress of: aRuntime
-]
-
 { #category : 'converting' }
 ORTMap >> asPharoValue [
 
@@ -91,9 +83,10 @@ ORTMap >> dictionary: aDictionary type: aMapType in: aRuntime [
 				 in: aRuntime) closeAfter: [ :valueTensor |
 					aRuntime critical: [
 							self
-								own: (aRuntime makeValue: 'ONNX_TYPE_MAP' from: {
-											 (keyTensor addressFor: aRuntime).
-											 (valueTensor addressFor: aRuntime) })
+								own: [
+										aRuntime makeValue: 'ONNX_TYPE_MAP' from: {
+												(keyTensor addressFor: aRuntime).
+												(valueTensor addressFor: aRuntime) } ]
 								of: aRuntime ] ] ]
 ]
 
@@ -129,6 +122,14 @@ ORTMap >> size [
 	"How many keys I have."
 
 	^ self keys size
+]
+
+{ #category : 'initialization' }
+ORTMap >> take: aHandle type: aMapType [
+	"Take a native map of this type."
+
+	valueType := aMapType.
+	self take: aHandle
 ]
 
 { #category : 'accessing' }
