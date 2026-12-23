@@ -1,7 +1,8 @@
 name: Test
 
 # The checks on one version of Pharo, for the workflows that call it: the
-# tests, the operator cases of ONNX, and a real save and restart of the image.
+# tests, the operator cases of ONNX, a real save and restart of the image, and
+# runs in the background that another process watches.
 on:
   workflow_call:
     inputs:
@@ -45,8 +46,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 20
-      - name: Save the image with an open session, and start it again
+      - name: Save the image during a run, start it again, and leave it during a run
         run: scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
+        timeout-minutes: 5
+      - name: Watch the image from outside during long runs, and cancel them
+        run: |
+          uv run --locked --script scripts/check_async.py "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE" > watched.md || failed=1
+          cat watched.md
+          cat watched.md >> "$GITHUB_STEP_SUMMARY"
+          exit "${failed:-0}"
         timeout-minutes: 5
       - name: Show what happened to each operator case
         if: ${{ !cancelled() }}
