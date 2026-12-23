@@ -49,17 +49,12 @@ ORTStatusError >> function: aFunctionName code: anInteger message: aString [
 
 	function := aFunctionName.
 	code := anInteger.
-	runtimeMessage := aString
-]
-
-{ #category : 'accessing' }
-ORTStatusError >> messageText [
-
-	^ '{1} ({2}, {3}): {4}' format: {
-			  function.
-			  self codeName.
-			  code.
-			  runtimeMessage }
+	runtimeMessage := aString.
+	self messageText: ('{1} ({2}, {3}): {4}' format: {
+				 function.
+				 self codeName.
+				 code.
+				 runtimeMessage })
 ]
 
 { #category : 'accessing' }

@@ -1,9 +1,9 @@
 "
-I read what ONNX Runtime says of a type: the one of a value, or the one that a model declares. I answer an ORTValueInfo and release what the C API gave me on the way.
+I read what ONNX Runtime says of a type: the one of a value, or the one that a model declares. I answer an ORTValueType, with the types that it holds, and release what the C API gave me on the way.
 
 Example:
 
-	(ORTTypeReader on: ORTRuntime current) infoOfValueAt: anAddress
+	(ORTTypeReader on: ORTRuntime current) typeOfValueAt: anAddress
 
 Instance variables:
 - runtime: the ORTRuntime to call
@@ -28,6 +28,15 @@ ORTTypeReader class >> on: aRuntime [
 ]
 
 { #category : 'private' }
+ORTTypeReader class >> readers [
+	"The message that reads each kind of type of the C API."
+
+	^ Dictionary newFromPairs:
+		  #( 'ONNX_TYPE_TENSOR' #tensorTypeOf: 'ONNX_TYPE_SPARSETENSOR' #sparseTensorTypeOf: 'ONNX_TYPE_SEQUENCE' #sequenceTypeOf:
+		     'ONNX_TYPE_MAP' #mapTypeOf: 'ONNX_TYPE_OPTIONAL' #optionalTypeOf: )
+]
+
+{ #category : 'private' }
 ORTTypeReader >> addressFrom: aName of: anAddress [
 
 	^ runtime addressFrom: [ :out |
@@ -36,72 +45,28 @@ ORTTypeReader >> addressFrom: aName of: anAddress [
 					  out } ]
 ]
 
-{ #category : 'private' }
-ORTTypeReader >> descriptionFrom: aName of: anInfo [
-	"The description of a type inside another one. The C API gives a copy to release."
+{ #category : 'reading' }
+ORTTypeReader >> elementCountAt: anAddress [
+	"How many elements a native tensor has, without reading the rest of its type."
 
 	^ runtime
 		  use: [ :out |
-				  runtime call: aName with: {
-						  anInfo.
+				  runtime call: 'GetTensorTypeAndShape' with: {
+						  anAddress.
 						  out } ]
-		  releasedBy: 'ReleaseTypeInfo'
-		  during: [ :type | self descriptionOf: type ]
+		  releasedBy: 'ReleaseTensorTypeAndShapeInfo'
+		  during: [ :info |
+				  runtime sizeFrom: [ :out |
+						  runtime call: 'GetTensorShapeElementCount' with: {
+								  info.
+								  out } ] ]
 ]
 
-{ #category : 'private' }
-ORTTypeReader >> descriptionOf: aType [
-	"The type as the Python binding of ONNX Runtime writes it."
+{ #category : 'testing' }
+ORTTypeReader >> hasValueAt: anAddress [
+	"Whether an optional value is present. Any other question about an absent one ends the VM."
 
-	| kind |
-	kind := self kindOf: aType.
-	kind = 'ONNX_TYPE_TENSOR' ifTrue: [ ^ 'tensor({1})' format: { (self elementNameOf: aType) } ].
-	kind = 'ONNX_TYPE_SPARSETENSOR' ifTrue: [ ^ 'sparse_tensor({1})' format: { (self elementNameOf: aType) } ].
-	kind = 'ONNX_TYPE_SEQUENCE' ifTrue: [
-			^ 'seq({1})' format:
-				  { (self descriptionFrom: 'GetSequenceElementType' of: (self addressFrom: 'CastTypeInfoToSequenceTypeInfo' of: aType)) } ].
-	kind = 'ONNX_TYPE_OPTIONAL' ifTrue: [
-			^ 'optional({1})' format:
-				  { (self descriptionFrom: 'GetOptionalContainedTypeInfo' of: (self addressFrom: 'CastTypeInfoToOptionalTypeInfo' of: aType)) } ].
-	kind = 'ONNX_TYPE_MAP' ifTrue: [ ^ self mapDescriptionOf: (self addressFrom: 'CastTypeInfoToMapTypeInfo' of: aType) ].
-	^ kind ifNil: [ 'unknown' ] ifNotNil: [ (kind withoutPrefix: 'ONNX_TYPE_') asLowercase ]
-]
-
-{ #category : 'private' }
-ORTTypeReader >> elementCodeOf: aTensorInfo [
-
-	^ self intFrom: 'GetTensorElementType' of: aTensorInfo
-]
-
-{ #category : 'private' }
-ORTTypeReader >> elementNameOf: aType [
-
-	^ ORTElementType nameOfCode: (self elementCodeOf: (self tensorInfoOf: aType))
-]
-
-{ #category : 'reading' }
-ORTTypeReader >> infoNamed: aString from: aBlock [
-	"The block makes a call that writes the address of a type where its argument points."
-
-	^ runtime use: aBlock releasedBy: 'ReleaseTypeInfo' during: [ :type |
-			  | info isTensor |
-			  isTensor := (self kindOf: type) = 'ONNX_TYPE_TENSOR'.
-			  info := isTensor ifTrue: [ self tensorInfoOf: type ].
-			  ORTValueInfo new
-				  name: aString
-				  typeDescription: (self descriptionOf: type)
-				  code: (info ifNotNil: [ self elementCodeOf: info ])
-				  shape: (info ifNotNil: [ self shapeOf: info ]);
-				  yourself ]
-]
-
-{ #category : 'reading' }
-ORTTypeReader >> infoOfValueAt: anAddress [
-
-	^ self infoNamed: 'This value' from: [ :out |
-			  runtime call: 'GetTypeInfo' with: {
-					  anAddress.
-					  out } ]
+	^ (self intFrom: 'HasValue' of: anAddress) ~= 0
 ]
 
 { #category : 'private' }
@@ -120,17 +85,31 @@ ORTTypeReader >> kindOf: aType [
 ]
 
 { #category : 'private' }
-ORTTypeReader >> mapDescriptionOf: aMapInfo [
+ORTTypeReader >> mapTypeOf: aType [
 
-	^ 'map({1},{2})' format: {
-			  (ORTElementType nameOfCode: (self intFrom: 'GetMapKeyType' of: aMapInfo)).
-			  (self descriptionFrom: 'GetMapValueType' of: aMapInfo) }
+	| info |
+	info := self addressFrom: 'CastTypeInfoToMapTypeInfo' of: aType.
+	^ ORTMapType keyCode: (self intFrom: 'GetMapKeyType' of: info) itemType: (self typeFrom: 'GetMapValueType' of: info)
+]
+
+{ #category : 'private' }
+ORTTypeReader >> optionalTypeOf: aType [
+
+	^ ORTOptionalType of:
+		  (self typeFrom: 'GetOptionalContainedTypeInfo' of: (self addressFrom: 'CastTypeInfoToOptionalTypeInfo' of: aType))
 ]
 
 { #category : 'initialization' }
 ORTTypeReader >> runtime: aRuntime [
 
 	runtime := aRuntime
+]
+
+{ #category : 'private' }
+ORTTypeReader >> sequenceTypeOf: aType [
+
+	^ ORTSequenceType of:
+		  (self typeFrom: 'GetSequenceElementType' of: (self addressFrom: 'CastTypeInfoToSequenceTypeInfo' of: aType))
 ]
 
 { #category : 'private' }
@@ -165,8 +144,58 @@ ORTTypeReader >> shapeOf: aTensorInfo [
 ]
 
 { #category : 'private' }
+ORTTypeReader >> sparseTensorTypeOf: aType [
+
+	^ ORTOtherType named: 'sparse_' , (self tensorTypeOf: aType) description
+]
+
+{ #category : 'private' }
 ORTTypeReader >> tensorInfoOf: aType [
 	"It lives in the type: there is nothing to release."
 
 	^ self addressFrom: 'CastTypeInfoToTensorInfo' of: aType
+]
+
+{ #category : 'private' }
+ORTTypeReader >> tensorTypeOf: aType [
+
+	| info |
+	info := self tensorInfoOf: aType.
+	^ ORTTensorType code: (self intFrom: 'GetTensorElementType' of: info) shape: (self shapeOf: info)
+]
+
+{ #category : 'reading' }
+ORTTypeReader >> typeFrom: aBlock [
+	"The block makes a call that writes the address of a type where its argument points."
+
+	^ runtime use: aBlock releasedBy: 'ReleaseTypeInfo' during: [ :type | self typeOf: type ]
+]
+
+{ #category : 'private' }
+ORTTypeReader >> typeFrom: aName of: anAddress [
+	"The type that this function answers for the type or the value at the address. The C API gives a copy to release."
+
+	^ self typeFrom: [ :out |
+			  runtime call: aName with: {
+					  anAddress.
+					  out } ]
+]
+
+{ #category : 'private' }
+ORTTypeReader >> typeOf: aType [
+
+	| kind reader |
+	kind := self kindOf: aType.
+	reader := self class readers
+		          at: kind
+		          ifAbsent: [
+		          ^ ORTOtherType named: (kind ifNil: [ 'unknown' ] ifNotNil: [ (kind withoutPrefix: 'ONNX_TYPE_') asLowercase ]) ].
+	^ self perform: reader with: aType
+]
+
+{ #category : 'reading' }
+ORTTypeReader >> typeOfValueAt: anAddress [
+	"The type of a native value, which is present: see #hasValueAt:."
+
+	^ self typeFrom: 'GetTypeInfo' of: anAddress
 ]

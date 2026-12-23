@@ -123,20 +123,6 @@ ORTOwnershipTest >> testErrorHalfwayReleasesTheInputs [
 ]
 
 { #category : 'tests - errors' }
-ORTOwnershipTest >> testErrorHalfwayReleasesTheOutputs [
-	"The model answers four values. The second one is a sequence, which has the type of its elements to release too."
-
-	(ORTUncheckedSession onBytes: ORTTestModels otherOutputs) closeAfter: [ :session |
-			| calls |
-			calls := self callsDuring: [ self should: [ session evaluate: { ('x' -> #( #( 1 2 ) )) } ] raise: ORTUnsupportedTypeError ].
-			self assert: (calls occurrencesOf: 'Run') equals: 1.
-			self assert: (calls occurrencesOf: 'ReleaseValue') equals: 1 + 4.
-			self
-				assert: (calls occurrencesOf: 'ReleaseTypeInfo')
-				equals: (calls occurrencesOf: 'GetTypeInfo') + (calls occurrencesOf: 'GetSequenceElementType') ]
-]
-
-{ #category : 'tests - errors' }
 ORTOwnershipTest >> testErrorWhenOpeningReleasesTheOptions [
 
 	| calls |

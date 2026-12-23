@@ -18,8 +18,10 @@ from onnx import TensorProto, helper
 
 FLOAT = TensorProto.FLOAT
 INT64 = TensorProto.INT64
+DOUBLE = TensorProto.DOUBLE
 STRING = TensorProto.STRING
 OPSETS = [helper.make_opsetid("", 18), helper.make_opsetid("ai.onnx.ml", 3)]
+MICROSOFT = helper.make_opsetid("com.microsoft", 1)
 
 
 def tensor(name, type, shape):
@@ -39,7 +41,9 @@ def model(name, nodes, inputs, outputs, **options):
         doc_string=options.pop("graph_doc", ""),
         initializer=options.pop("initializer", None),
     )
-    return helper.make_model(graph, opset_imports=OPSETS, ir_version=10, **options)
+    used = {node.domain for node in nodes}
+    opsets = OPSETS + [each for each in [MICROSOFT] if each.domain in used]
+    return helper.make_model(graph, opset_imports=opsets, ir_version=10, **options)
 
 
 def models():
@@ -104,6 +108,115 @@ def models():
         ],
         [value("sequence", helper.make_sequence_type_proto(float_type))],
         [tensor("first", FLOAT, None)],
+    )
+
+    yield "sequences", model(
+        "sequences",
+        [node("Identity", ["tensors"], ["same"]), node("SequenceLength", ["tensors"], ["length"])],
+        [value("tensors", helper.make_sequence_type_proto(float_type))],
+        [value("same", helper.make_sequence_type_proto(float_type)), tensor("length", INT64, [])],
+    )
+
+    # The number of rows has a name, and may differ from one tensor to the next.
+    pairs = helper.make_sequence_type_proto(helper.make_tensor_type_proto(FLOAT, ["rows", 2]))
+    yield "sequenceOfPairs", model(
+        "sequence_of_pairs",
+        [node("Identity", ["pairs"], ["same"])],
+        [value("pairs", pairs)],
+        [value("same", pairs)],
+    )
+
+    texts = helper.make_sequence_type_proto(helper.make_tensor_type_proto(STRING, None))
+    yield "sequenceOfStrings", model(
+        "sequence_of_strings",
+        [node("Identity", ["texts"], ["same"])],
+        [value("texts", texts)],
+        [value("same", texts)],
+    )
+
+    # A sequence without a tensor, and one whose only tensor has no element.
+    yield "emptySequences", model(
+        "empty_sequences",
+        [
+            node("SequenceEmpty", [], ["nothing"], dtype=FLOAT),
+            node("Constant", [], ["empty"], value=helper.make_tensor("empty", FLOAT, [0, 3], [])),
+            node("SequenceConstruct", ["empty"], ["emptyTensor"]),
+        ],
+        [],
+        [
+            value("nothing", helper.make_sequence_type_proto(float_type)),
+            value("emptyTensor", helper.make_sequence_type_proto(float_type)),
+        ],
+    )
+
+    pair = helper.make_optional_type_proto(helper.make_tensor_type_proto(FLOAT, [2]))
+    several = helper.make_optional_type_proto(helper.make_sequence_type_proto(float_type))
+    yield "optionals", model(
+        "optionals",
+        [
+            node("Identity", ["pair"], ["samePair"]),
+            node("Identity", ["several"], ["sameSeveral"]),
+            node("OptionalHasElement", ["pair"], ["hasPair"]),
+            node("OptionalHasElement", ["several"], ["hasSeveral"]),
+        ],
+        [value("pair", pair), value("several", several)],
+        [
+            value("samePair", pair),
+            value("sameSeveral", several),
+            tensor("hasPair", TensorProto.BOOL, []),
+            tensor("hasSeveral", TensorProto.BOOL, []),
+        ],
+    )
+
+    # Every map that a model can take. The operator answers the values in the
+    # order of its keys, and a zero for a key that the map does not have.
+    names = {FLOAT: "Float", DOUBLE: "Double", INT64: "Int64", STRING: "String"}
+    maps = [(STRING, INT64), (STRING, FLOAT), (STRING, DOUBLE), (INT64, STRING), (INT64, FLOAT), (INT64, DOUBLE)]
+    vocabularies = {
+        STRING: {"string_vocabulary": ["b", "\u00e9t\u00e9", "none"]},
+        INT64: {"int64_vocabulary": [2**53 + 1, -4, 0]},
+    }
+    called = {pair: names[pair[0]].lower() + "To" + names[pair[1]] for pair in maps}
+    yield "dictionaries", model(
+        "dictionaries",
+        [
+            node("DictVectorizer", [called[pair]], [called[pair] + "Row"], domain="ai.onnx.ml", **vocabularies[pair[0]])
+            for pair in maps
+        ],
+        [
+            value(called[pair], helper.make_map_type_proto(pair[0], helper.make_tensor_type_proto(pair[1], [])))
+            for pair in maps
+        ],
+        [tensor(called[pair] + "Row", pair[1], [1, None]) for pair in maps],
+    )
+
+    # The end of a classifier: the scores of each row, by class. Neither 2**53 + 1
+    # nor the numbers around it have a double of their own.
+    def by(key):
+        return helper.make_sequence_type_proto(
+            helper.make_map_type_proto(key, helper.make_tensor_type_proto(FLOAT, []))
+        )
+
+    yield "scoresByClass", model(
+        "scores_by_class",
+        [
+            node("Identity", ["scores"], ["same"]),
+            node("ZipMap", ["scores"], ["byNumber"], domain="ai.onnx.ml", classlabels_int64s=[2**53 + 1, -4]),
+            node("ZipMap", ["scores"], ["byName"], domain="ai.onnx.ml", classlabels_strings=["\u00e9t\u00e9", "\u51ac"]),
+        ],
+        [tensor("scores", FLOAT, ["rows", 2])],
+        [tensor("same", FLOAT, ["rows", 2]), value("byNumber", by(INT64)), value("byName", by(STRING))],
+    )
+
+    # A type that the binding does not support.
+    yield "sparseInput", model(
+        "sparse_input",
+        [node("SparseToDenseMatMul", ["sparse", "dense"], ["product"], domain="com.microsoft")],
+        [
+            value("sparse", helper.make_sparse_tensor_type_proto(FLOAT, [2, 2])),
+            tensor("dense", FLOAT, [2, 2]),
+        ],
+        [tensor("product", FLOAT, [2, 2])],
     )
 
     # The input "offset" is also an initializer, which gives its default value.

@@ -127,6 +127,13 @@ ORTElementType >> bytesOf: anAddress of: aRuntime [
 	^ bytes
 ]
 
+{ #category : 'converting' }
+ORTElementType >> check: aValue [
+	"Signal an error when I cannot hold this value."
+
+	self encode: { aValue }
+]
+
 { #category : 'accessing' }
 ORTElementType >> code [
 
