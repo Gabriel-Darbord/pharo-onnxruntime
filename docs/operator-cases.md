@@ -12,7 +12,8 @@ licence Apache-2.0).
    through the official Python binding of ONNX Runtime 1.32.0, and records the
    outputs or the error.
 2. The test `ORTOperatorCasesTest` runs the same models from Pharo, on the same
-   machine and with the same options.
+   machine and with the same options. It runs each one twice, with `run:` and with
+   `runAsync:`, and compares both with Python.
 
 For every case, Pharo must give the same as Python: the same types, the same
 shapes and the same bytes. For a sequence, this means the same number of tensors,
@@ -51,8 +52,10 @@ Python as well as from Pharo:
 - `resize` with `align_corners` and a scale, and `maxunpool` with an output shape:
   ONNX Runtime computes something else.
 
-The runtime refuses other cases. Most often its CPU part does not have the
-operator for that type or that version of the operator set.
+The runtime refuses to open other cases. Most often its CPU part does not have the
+operator for that type or that version of the operator set. These cases say nothing
+about a run, in the background or not. The list names them apart from the few whose
+model opens and whose run fails.
 
 ## Run them
 
