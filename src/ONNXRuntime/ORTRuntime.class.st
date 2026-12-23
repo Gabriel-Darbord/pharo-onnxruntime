@@ -103,6 +103,16 @@ ORTRuntime >> call: aName with: arguments [
 			  table call: aName with: arguments ]
 ]
 
+{ #category : 'values' }
+ORTRuntime >> countItemsOf: anAddress [
+	"How many values a native sequence or map holds. A map holds two: its keys and its values."
+
+	^ self sizeFrom: [ :out |
+			  self call: 'GetValueCount' with: {
+					  anAddress.
+					  out } ]
+]
+
 { #category : 'calling' }
 ORTRuntime >> critical: aBlock [
 	"Evaluate the block while no other process makes a native call, closes a tensor or closes a session."
@@ -141,10 +151,33 @@ ORTRuntime >> isValid [
 	^ workingSession == Smalltalk session
 ]
 
+{ #category : 'values' }
+ORTRuntime >> itemAt: anIndex of: anAddress to: anOutput [
+	"Copy one of the values that a native sequence or map holds, the first one at 0. The copy is to be released."
+
+	self call: 'GetValue' with: {
+			anAddress.
+			anIndex.
+			allocator.
+			anOutput }
+]
+
 { #category : 'accessing' }
 ORTRuntime >> library [
 
 	^ library
+]
+
+{ #category : 'values' }
+ORTRuntime >> makeValue: aKind from: addresses [
+	"The address of a native sequence or map made of these values. It shares their memory: each of them still has to be released."
+
+	^ self addressFrom: [ :out |
+			  self call: 'CreateValue' with: {
+					  (self pointersTo: addresses).
+					  addresses size.
+					  (ORTApiDeclarations valueOf: aKind in: 'ONNXType').
+					  out } ]
 ]
 
 { #category : 'ownership' }
@@ -221,7 +254,7 @@ ORTRuntime >> stringFrom: aBlock [
 			  address isNull
 				  ifTrue: [ nil ]
 				  ifFalse: [
-						  [ address utf8StringFromCString ] ensure: [
+						  [ ORTInvalidStringError decodeCString: address ] ensure: [
 								  self call: 'AllocatorFree' with: {
 										  allocator.
 										  address } ] ] ]
@@ -248,6 +281,13 @@ ORTRuntime >> use: aCreation releasedBy: aName during: aBlock [
 			  | address |
 			  address := self addressFrom: aCreation.
 			  [ aBlock value: address ] ensure: [ self call: aName with: { address } ] ]
+]
+
+{ #category : 'values' }
+ORTRuntime >> useItemAt: anIndex of: anAddress during: aBlock [
+	"Evaluate the block with a copy of one of the values that a native sequence or map holds. The copy lives only as long."
+
+	^ self use: [ :out | self itemAt: anIndex of: anAddress to: out ] releasedBy: 'ReleaseValue' during: aBlock
 ]
 
 { #category : 'accessing' }

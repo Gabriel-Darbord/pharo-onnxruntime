@@ -29,7 +29,7 @@ ORTStringType >> decode: bytes count: aCount [
 ORTStringType >> encode: aCollection [
 	"The strings themselves: the library copies them, see #fill:with:of:."
 
-	aCollection do: [ :each | (each isString and: [ (each includes: Character null) not ]) ifFalse: [ self refuse: each ] ].
+	aCollection do: [ :each | (each isString and: [ self holds: each ]) ifFalse: [ self refuse: each ] ].
 	^ aCollection asArray
 ]
 
@@ -45,6 +45,15 @@ ORTStringType >> fill: anAddress with: strings of: aRuntime [
 ]
 
 { #category : 'private' }
+ORTStringType >> holds: aString [
+	"The library takes strings that a null character ends. UTF-8 has no surrogates and nothing after 16r10FFFF, although a Pharo character can be one of these."
+
+	(aString includes: Character null) ifTrue: [ ^ false ].
+	^ aString isByteString or: [
+		  aString noneSatisfy: [ :each | (each codePoint between: 16rD800 and: 16rDFFF) or: [ each codePoint > 16r10FFFF ] ] ]
+]
+
+{ #category : 'private' }
 ORTStringType >> refuseBytes [
 
 	ORTUnsupportedTypeError signal: 'The strings of a tensor are not in its memory: use its values, not its bytes.'
@@ -53,7 +62,7 @@ ORTStringType >> refuseBytes [
 { #category : 'private' }
 ORTStringType >> valuesDescription [
 
-	^ 'strings without a null character'
+	^ 'strings that UTF-8 can hold, without a null character'
 ]
 
 { #category : 'tensors' }
@@ -81,6 +90,6 @@ ORTStringType >> valuesOf: anAddress count: aCount of: aRuntime [
 				  stop := index = aCount
 					          ifTrue: [ size ]
 					          ifFalse: [ offsets uint64AtOffset: index << 3 ].
-				  (content copyFrom: start + 1 to: stop) utf8Decoded ]
+				  ORTInvalidStringError decode: (content copyFrom: start + 1 to: stop) called: 'The string ' , index printString ]
 		  as: Array
 ]

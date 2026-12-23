@@ -15,4 +15,12 @@
   out. Choose the number of threads and the optimization level.
 - Signal an error when something closed is used, also after the image was saved
   and started again. Open a session on a file again with `reopen`.
-- Add an example: a small model, trained in Python, that classifies iris flowers.
+- Run models with sequences, maps and optional values, from Pharo arrays,
+  dictionaries and `nil`, or from an `ORTSequence` and an `ORTMap`. A classifier
+  that was converted with `ZipMap` answers its probabilities by name. The declared
+  type of an input or an output says what is inside it.
+- Name the place in an input or an output where a value is wrong. An
+  `ORTInvalidValueError` is signaled for a wrong name or a missing input, and
+  `ORTInvalidTensorError` is now a subclass of it.
+- Signal an `ORTInvalidStringError` for a string of a model that is not in UTF-8.
+- Add an example: small models, trained in Python, that classify iris flowers.

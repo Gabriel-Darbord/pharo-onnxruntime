@@ -1,5 +1,5 @@
 "
-I say what a model declares for one input or output: its name, its type and its shape.
+I say what a model declares for one input or output: its name and its type. The type of a tensor has a shape too.
 
 A dimension of my shape is an integer when the model fixes it, a string when the model only gives it a name, and nil when it says nothing. My shape is nil when the model declares none.
 
@@ -11,22 +11,22 @@ Example:
 	info shape.             ""#('batch' 3 224 224)""
 	info typeDescription.   ""'tensor(float)'""
 
-This binding runs models with dense tensors. The other types have a description, such as 'seq(tensor(float))', and asking for their element type signals an ORTUnsupportedTypeError.
+A sequence, a map or an optional value has no element type of its own. My value type says what is inside:
+
+	info := session outputs last.
+	info typeDescription.             ""'seq(map(string,tensor(float)))'""
+	info valueType itemType keyType.  ""#string""
 
 Instance variables:
 - name: the name of the input or of the output
-- typeDescription: the type as ONNX Runtime writes it
-- code: the number of the element type in the C API, or nil when I am no dense tensor
-- shape: an array, or nil
+- valueType: an ORTValueType
 "
 Class {
 	#name : 'ORTValueInfo',
 	#superclass : 'Object',
 	#instVars : [
 		'name',
-		'typeDescription',
-		'code',
-		'shape'
+		'valueType'
 	],
 	#category : 'ONNXRuntime-Sessions',
 	#package : 'ONNXRuntime',
@@ -35,19 +35,27 @@ Class {
 
 { #category : 'accessing' }
 ORTValueInfo >> elementType [
+	"The ORTElementType of the tensor that I declare. The other types have none: see #valueType."
 
 	self isTensor ifFalse: [
-			ORTUnsupportedTypeError signal: ('{1} has the type {2}. Only dense tensors are supported.' format: {
+			ORTUnsupportedTypeError signal: ('{1} has the type {2}, which is no tensor: ask for its valueType.' format: {
 						 name.
-						 typeDescription }) ].
-	^ ORTElementType code: code
+						 self typeDescription }) ].
+	^ valueType elementType
+]
+
+{ #category : 'testing' }
+ORTValueInfo >> isOptional [
+	"Whether a value may be absent."
+
+	^ valueType isOptional
 ]
 
 { #category : 'testing' }
 ORTValueInfo >> isTensor [
 	"Whether I am a dense tensor."
 
-	^ code isNotNil
+	^ valueType isTensor
 ]
 
 { #category : 'accessing' }
@@ -57,12 +65,10 @@ ORTValueInfo >> name [
 ]
 
 { #category : 'initialization' }
-ORTValueInfo >> name: aString typeDescription: aDescription code: anInteger shape: aShape [
+ORTValueInfo >> name: aString valueType: aValueType [
 
 	name := aString.
-	typeDescription := aDescription.
-	code := anInteger.
-	shape := aShape
+	valueType := aValueType
 ]
 
 { #category : 'printing' }
@@ -73,16 +79,17 @@ ORTValueInfo >> printOn: aStream [
 		nextPut: $(;
 		print: name;
 		space;
-		print: typeDescription;
+		print: self typeDescription;
 		space;
-		print: shape;
+		print: self shape;
 		nextPut: $)
 ]
 
 { #category : 'accessing' }
 ORTValueInfo >> shape [
+	"The shape of the tensor that I declare."
 
-	^ shape
+	^ valueType shape
 ]
 
 { #category : 'accessing' }
@@ -94,6 +101,14 @@ ORTValueInfo >> type [
 
 { #category : 'accessing' }
 ORTValueInfo >> typeDescription [
+	"The type as ONNX Runtime writes it."
 
-	^ typeDescription
+	^ valueType description
+]
+
+{ #category : 'accessing' }
+ORTValueInfo >> valueType [
+	"The type that the model declares, with the types that it holds."
+
+	^ valueType
 ]

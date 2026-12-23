@@ -56,7 +56,7 @@ A type has the name that ONNX gives it, in lowercase.
 | `int2` `int4` `int8` `int16` `int32` `int64` | integers | |
 | `uint2` `uint4` `uint8` `uint16` `uint32` `uint64` | integers | |
 | `bool` | `true` and `false` | |
-| `string` | strings | in UTF-8; `bytes` and `fromBytes:shape:type:` are errors |
+| `string` | strings | in UTF-8, without a null character; the byte order mark (U+FEFF) is kept like any other character; `bytes` and `fromBytes:shape:type:` are errors |
 
 Elements of 2 and 4 bits share a byte, the first element in the low bits.
 
@@ -74,6 +74,7 @@ They are an `ORTInvalidTensorError`, before anything native is made:
 - A finite number is beyond the largest value of a floating-point type. It does
   not become an infinity.
 - An infinity or a NaN is given to a type that has none.
+- A string has a null character, or a character that UTF-8 does not have.
 
 A number between two values of a floating-point type becomes the nearest one. When
 both are as near, it becomes the even one, as in the standard IEEE 754. Integers and

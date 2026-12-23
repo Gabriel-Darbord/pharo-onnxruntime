@@ -1,18 +1,25 @@
 "
 I am a model, loaded and ready to run. I come from a file or from the bytes of one.
 
-Example, with Pharo arrays:
+Example, with Pharo objects:
 
 	ORTSession onFile: 'model.onnx' do: [ :session |
 		session evaluate: { 'x' -> #( #( 1 2 ) #( 3 4 ) ) } ]
 
-It answers a dictionary from the name of each output to its values. With tensors, nothing is copied but what you ask for, and you close them:
+It answers a dictionary from the name of each output to its value. My inputs and outputs say what each value is:
+
+- a tensor is nested arrays, or a single value
+- a sequence is an array of its values
+- a map is a dictionary
+- an optional value that is absent is nil
+
+With native values, nothing is copied but what you ask for, and you close them:
 
 	| session input results |
 	session := ORTSession onFile: 'model.onnx'.
 	input := ORTTensor from: #( #( 1 2 ) #( 3 4 ) ) type: #float.
 	results := session run: { 'x' -> input } outputs: #( 'y' ).
-	(results at: 'y') values.
+	(results at: 'y') asPharoValue.
 	results do: [ :each | each close ].
 	input close.
 	session close
@@ -107,18 +114,23 @@ ORTSession >> checkInputs: names [
 	"The C API does not look for a missing input: an operator would read one that is not there."
 
 	| missing |
-	missing := inputs reject: [ :each | names includes: each name ] thenCollect: [ :each | each name ].
-	missing ifNotEmpty: [ ORTInvalidTensorError signal: ('The model also needs these inputs: {1}' format: { (', ' join: missing) }) ]
+	missing := inputs reject: [ :each | names includes: each name ].
+	missing ifEmpty: [ ^ self ].
+	ORTInvalidValueError signal: (String streamContents: [ :stream |
+				 stream
+					 nextPutAll: 'The model also needs these inputs: ';
+					 nextPutAll: (', ' join: (missing collect: [ :each | each name ])).
+				 (missing anySatisfy: [ :each | each isOptional ]) ifTrue: [
+					 stream nextPutAll: '. Give nil for an optional value that is absent.' ] ])
 ]
 
 { #category : 'private' }
 ORTSession >> checkOutputs: names [
-	"Only dense tensors can be read: say it before the model runs."
+	"Say before the model runs what cannot be read after it."
 
-	names ifEmpty: [ ORTInvalidTensorError signal: 'A run needs the name of at least one output.' ].
-	names asSet size = names size ifFalse: [ ORTInvalidTensorError signal: 'An output is asked twice: ' , (', ' join: names) ].
-	names do: [ :name |
-		(outputs detect: [ :each | each name = name ] ifNone: [ self refuseName: name among: outputs called: 'output' ]) elementType ]
+	names ifEmpty: [ ORTInvalidValueError signal: 'A run needs the name of at least one output.' ].
+	names asSet size = names size ifFalse: [ ORTInvalidValueError signal: 'An output is asked twice: ' , (', ' join: names) ].
+	names do: [ :name | ORTError atOutput: name during: [ (self outputNamed: name) valueType checkSupported ] ]
 ]
 
 { #category : 'closing' }
@@ -137,25 +149,23 @@ ORTSession >> closeAfter: aBlock [
 
 { #category : 'running' }
 ORTSession >> evaluate: aDictionary [
-	"Run the model on named arrays, and answer a dictionary with nested arrays. The model says the type of each input."
+	"Run the model on Pharo objects, and answer a dictionary with Pharo objects. The model says the type of each input. A tensor is nested arrays, a sequence is an array of its values, a map is a dictionary, and an absent optional value is nil."
 
 	^ self evaluate: aDictionary outputs: (outputs collect: [ :each | each name ])
 ]
 
 { #category : 'running' }
 ORTSession >> evaluate: aDictionary outputs: names [
-	"The tensors are made with the library that opened me, which may no longer be the current one."
+	"The values are made with the library that opened me, which may no longer be the current one."
 
-	| tensors runtime |
+	| values runtime |
 	runtime := self withAddress: [ :address :mine | mine ].
-	tensors := Dictionary new.
+	values := OrderedDictionary new.
 	^ [
 		  | results |
-		  aDictionary asDictionary keysAndValuesDo: [ :name :values |
-			  tensors at: name put: (ORTTensor from: values type: (self inputNamed: name) type in: runtime) ].
-		  results := self run: tensors outputs: names.
-		  [ results collect: [ :each | each asNestedArray ] ] ensure: [ results do: [ :each | each close ] ] ] ensure: [
-		  tensors do: [ :each | each close ] ]
+		  aDictionary asDictionary keysAndValuesDo: [ :name :object | values at: name put: (self valueOf: object for: name in: runtime) ].
+		  results := self run: values outputs: names.
+		  [ self pharoValuesOf: results ] ensure: [ results do: [ :each | each close ] ] ] ensure: [ values do: [ :each | each close ] ]
 ]
 
 { #category : 'accessing' }
@@ -175,18 +185,21 @@ ORTSession >> file: aFileReference options: anORTSessionOptions [
 { #category : 'private' }
 ORTSession >> infoOf: aKind at: index address: anAddress runtime: aRuntime [
 
-	| name |
+	| name type |
 	name := aRuntime stringFrom: [ :out |
 			        aRuntime call: ('SessionGet{1}Name' format: { aKind }) with: {
 					        anAddress.
 					        index.
 					        aRuntime allocator.
 					        out } ].
-	^ (ORTTypeReader on: aRuntime) infoNamed: name from: [ :out |
-			  aRuntime call: ('SessionGet{1}TypeInfo' format: { aKind }) with: {
-					  anAddress.
-					  index.
-					  out } ]
+	type := (ORTTypeReader on: aRuntime) typeFrom: [ :out |
+			        aRuntime call: ('SessionGet{1}TypeInfo' format: { aKind }) with: {
+					        anAddress.
+					        index.
+					        out } ].
+	^ ORTValueInfo new
+		  name: name valueType: type;
+		  yourself
 ]
 
 { #category : 'private' }
@@ -284,11 +297,26 @@ ORTSession >> options [
 	^ options
 ]
 
+{ #category : 'private' }
+ORTSession >> outputNamed: aString [
+
+	^ outputs detect: [ :each | each name = aString ] ifNone: [ self refuseName: aString among: outputs called: 'output' ]
+]
+
 { #category : 'accessing' }
 ORTSession >> outputs [
 	"What the model answers: an ORTValueInfo for each output."
 
 	^ outputs copy
+]
+
+{ #category : 'private' }
+ORTSession >> pharoValuesOf: aDictionary [
+
+	| values |
+	values := OrderedDictionary new.
+	aDictionary keysAndValuesDo: [ :name :value | values at: name put: (ORTError atOutput: name during: [ value asPharoValue ]) ].
+	^ values
 ]
 
 { #category : 'printing' }
@@ -314,7 +342,7 @@ ORTSession >> readInputsAndOutputs [
 { #category : 'private' }
 ORTSession >> refuseName: aString among: infos called: aKind [
 
-	ORTInvalidTensorError signal: ('The model has no {1} named {2}. It has: {3}' format: {
+	ORTInvalidValueError signal: ('The model has no {1} named {2}. It has: {3}' format: {
 				 aKind.
 				 aString printString.
 				 (', ' join: (infos collect: [ :each | each name ])) })
@@ -331,7 +359,7 @@ ORTSession >> reopen [
 
 { #category : 'running' }
 ORTSession >> run: aDictionary [
-	"Run the model on named tensors, and answer a dictionary with a tensor for each output. The caller closes them all."
+	"Run the model on native values, and answer a dictionary with a native value for each output. The caller closes them all."
 
 	^ self run: aDictionary outputs: (outputs collect: [ :each | each name ])
 ]
@@ -340,13 +368,16 @@ ORTSession >> run: aDictionary [
 ORTSession >> run: aDictionary outputs: names [
 	"The same for some of the outputs. The model then computes only what they need."
 
-	| inputNames tensors |
+	| values inputNames |
 	self checkOutputs: names.
-	inputNames := aDictionary asDictionary keys.
-	tensors := inputNames collect: [ :name | self tensorFrom: (aDictionary asDictionary at: name) for: name ].
-	self checkInputs: inputNames.
+	values := OrderedDictionary new.
+	aDictionary asDictionary keysAndValuesDo: [ :name :object | values at: name put: (self valueFrom: object for: name) ].
+	self checkInputs: values keys.
+	"The C API takes no absent value: leaving it out says that it is absent."
+	inputNames := values keys reject: [ :each | (values at: each) isAbsent ].
 	^ self withAddress: [ :address :runtime |
-			  | results |
+			  | addresses results |
+			  addresses := inputNames collect: [ :each | ORTError atInput: each during: [ (values at: each) addressFor: runtime ] ].
 			  results := ByteArray new: names size * ExternalAddress wordSize.
 			  runtime withCStrings: inputNames do: [ :inputPointers |
 					  runtime withCStrings: names do: [ :outputPointers |
@@ -354,37 +385,60 @@ ORTSession >> run: aDictionary outputs: names [
 									  address.
 									  nil.
 									  inputPointers.
-									  (runtime pointersTo: (tensors collect: [ :each | each addressFor: runtime ])).
-									  tensors size.
+									  (runtime pointersTo: addresses).
+									  addresses size.
 									  outputPointers.
 									  names size.
 									  results } ] ].
-			  self tensorsNamed: names at: results of: runtime ]
+			  self valuesNamed: names at: results of: runtime ]
 ]
 
 { #category : 'private' }
-ORTSession >> tensorFrom: anObject for: aString [
-	"Check that an input exists, that its type is supported and that it was given a tensor."
+ORTSession >> valueFrom: anObject for: aString [
+	"The native value for this input, once it is checked against what the model declares."
 
-	(self inputNamed: aString) elementType.
-	(anObject isKindOf: ORTTensor) ifFalse: [
-			ORTInvalidTensorError signal: ('The input {1} needs an ORTTensor, not {2}. To give arrays, use #evaluate:.' format: {
-						 aString.
-						 (anObject printStringLimitedTo: 100) }) ].
-	^ anObject
+	| type value |
+	type := (self inputNamed: aString) valueType.
+	^ ORTError atInput: aString during: [
+			  type checkSupported.
+			  value := (anObject isNil and: [ type isOptional ])
+				           ifTrue: [ ORTAbsentValue of: type ]
+				           ifFalse: [ anObject ].
+			  (value isKindOf: ORTValue) ifFalse: [
+					  ORTInvalidValueError signal:
+						  ('It must be an ORTValue of the type {1}, not {2}. To give Pharo objects, use #evaluate:.' format: {
+								   type description.
+								   (anObject printStringLimitedTo: 100) }) ].
+			  type check: value.
+			  value ]
 ]
 
 { #category : 'private' }
-ORTSession >> tensorsNamed: names at: bytes of: aRuntime [
+ORTSession >> valueOf: anObject for: aString in: aRuntime [
+	"A native value for this input, made of Pharo objects."
+
+	| type |
+	type := (self inputNamed: aString) valueType.
+	^ ORTError atInput: aString during: [
+			  type checkSupported.
+			  type valueFrom: anObject in: aRuntime ]
+]
+
+{ #category : 'private' }
+ORTSession >> valuesNamed: names at: bytes of: aRuntime [
 	"The results of a run, which are mine to release: when one of them cannot be read, I release them all."
 
-	| addresses tensors |
+	| addresses values |
 	addresses := (1 to: names size) collect: [ :index | bytes pointerAt: index - 1 * ExternalAddress wordSize + 1 ].
-	tensors := OrderedCollection new.
-	[ addresses do: [ :each | tensors add: (ORTTensor onAddress: each of: aRuntime) ] ] ifCurtailed: [
-			tensors do: [ :each | each close ].
-			(addresses allButFirst: tensors size + 1) do: [ :each | aRuntime call: 'ReleaseValue' with: { each } ] ].
-	^ OrderedDictionary newFromKeys: names andValues: tensors
+	values := OrderedCollection new.
+	[
+		names with: addresses do: [ :name :address |
+				values add:
+					(ORTError atOutput: name during: [ ORTValue onAddress: address of: aRuntime declaredAs: (self outputNamed: name) valueType ]) ] ]
+		ifCurtailed: [
+				values do: [ :each | each close ].
+				(addresses allButFirst: values size + 1) do: [ :each | aRuntime call: 'ReleaseValue' with: { each } ] ].
+	^ OrderedDictionary newFromKeys: names andValues: values
 ]
 
 { #category : 'calling' }

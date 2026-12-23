@@ -1,6 +1,7 @@
 #!/bin/sh
-# Saves an image with an open session and an open tensor, starts it again, and
-# checks that both signal an error and that the session opens its file again.
+# Saves an image with open sessions, tensors, sequences and maps, starts it again,
+# and checks that each one signals an error, that what was read from them is still
+# there, and that a session opens its file again.
 #
 #     scripts/check_restart.sh <vm> <image>
 #

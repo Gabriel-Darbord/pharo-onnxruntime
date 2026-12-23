@@ -14,17 +14,35 @@ threads for the run. There is no way to stop a run from Pharo.
 - **Custom operators** and libraries of operators.
 - **Tokenizers** and other steps before or after the model. A model for text often
   takes numbers that a tokenizer makes from the text: you must give the numbers.
-- **Sequences, maps, optional values and sparse tensors.** `inputs` and `outputs`
-  describe them. Running a model that needs one, or asking for an output that is
-  one, signals an `ORTUnsupportedTypeError` that names the type, such as
-  `seq(tensor(float))`. An input that the model declares optional cannot be given
-  either.
+- **Sparse tensors and opaque values.** `inputs` and `outputs` name their type.
+  Running a model that needs one, or asking for an output that is one, signals an
+  `ORTUnsupportedTypeError`.
+- **Sequences and maps that ONNX Runtime does not have.** A sequence holds tensors
+  or maps, not other sequences. The keys of a map are strings or `int64` numbers.
+  Its values are strings, or `int64`, `float` or `double` numbers. In a sequence of
+  maps, the values are `float` numbers.
 - **Reading or changing the graph** of a model.
 - **Memory shared with Pharo.** The elements of a tensor are copied in and out.
 
-Converters often have an option to answer tensors instead. For example, `skl2onnx`
-makes a classifier that answers a sequence of maps, unless you give it the option
-`zipmap=False`.
+## An empty sequence as an input
+
+The function `CreateValue` of the C API makes a sequence from its values, and
+refuses to make one without a value. `scripts/empty_sequence.c` shows it without
+Pharo. The Python binding does not use this function, so it does not have this
+limit.
+
+`evaluate:` signals an `ORTEmptySequenceError` then. It never gives something else
+in the place of the empty sequence. A model can make an empty sequence of tensors,
+and the binding holds one that does only that:
+
+```smalltalk
+ORTSequence emptyOf: #float do: [ :sequence |
+	session run: { 'tensors' -> sequence } ].
+```
+
+The limit is only there: reading an empty sequence works, and so does an empty map
+or a tensor without an element. For an empty sequence of maps, give one that a model
+answered.
 
 ## Systems
 

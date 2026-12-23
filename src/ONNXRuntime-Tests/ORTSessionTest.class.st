@@ -56,20 +56,6 @@ ORTSessionTest >> testBytesThatAreNoModel [
 		(ORTTestModels arithmetic first: 100) } do: [ :bytes | self should: [ ORTSession onBytes: bytes ] raise: ORTStatusError ]
 ]
 
-{ #category : 'tests - running' }
-ORTSessionTest >> testDenseOutputBesideOthers [
-
-	ORTSession onBytes: ORTTestModels otherOutputs do: [ :session |
-			| rows |
-			rows := { ('x' -> #( #( 1 2 ) )) }.
-			self assert: ((session evaluate: rows outputs: #( 'dense' )) at: 'dense') equals: #( #( 1.0 2.0 ) ).
-			self
-				should: [ session evaluate: rows ]
-				raise: ORTUnsupportedTypeError
-				whoseDescriptionIncludes: 'sequence has the type seq(tensor(float))'
-				description: 'It names the output and the type' ]
-]
-
 { #category : 'tests - model' }
 ORTSessionTest >> testDimensionsWithoutAName [
 
@@ -144,17 +130,6 @@ ORTSessionTest >> testInputOfAnotherTypeOrShape [
 ]
 
 { #category : 'tests - running' }
-ORTSessionTest >> testInputThatIsNotSupported [
-
-	ORTSession onBytes: ORTTestModels sequenceInput do: [ :session |
-			self
-				should: [ session evaluate: { ('sequence' -> #( #( 1 ) )) } ]
-				raise: ORTUnsupportedTypeError
-				whoseDescriptionIncludes: 'seq(tensor(float))'
-				description: 'It names the type' ]
-]
-
-{ #category : 'tests - running' }
 ORTSessionTest >> testInputWithADefaultValue [
 	"The model computes x * 2 + offset, and gives a value to offset."
 
@@ -173,7 +148,7 @@ ORTSessionTest >> testInputWithADefaultValue [
 				equals: #( 7.0 10.0 ).
 			self
 				should: [ session evaluate: { ('offset' -> #( 5 6 )) } ]
-				raise: ORTInvalidTensorError
+				raise: ORTInvalidValueError
 				whoseDescriptionIncludes: 'also needs these inputs: x'
 				description: 'Only the other input is needed'.
 			self
@@ -181,7 +156,7 @@ ORTSessionTest >> testInputWithADefaultValue [
 						session evaluate: {
 								input.
 								('scale' -> #( 3 )) } ]
-				raise: ORTInvalidTensorError
+				raise: ORTInvalidValueError
 				whoseDescriptionIncludes: 'It has: x, offset'
 				description: 'A constant is no input' ]
 ]
@@ -213,26 +188,26 @@ ORTSessionTest >> testInputsAreChecked [
 	ORTSession onBytes: ORTTestModels arithmetic do: [ :session |
 			self
 				should: [ session evaluate: { ('a' -> #( #( 1 2 ) )) } ]
-				raise: ORTInvalidTensorError
+				raise: ORTInvalidValueError
 				whoseDescriptionIncludes: 'also needs these inputs: b'
 				description: 'It names the missing input'.
 			self
 				should: [ session evaluate: self rows , { ('c' -> 1) } ]
-				raise: ORTInvalidTensorError
+				raise: ORTInvalidValueError
 				whoseDescriptionIncludes: 'no input named ''c'''
 				description: 'It names the unknown input'.
 			self
 				should: [ session run: self rows ]
-				raise: ORTInvalidTensorError
+				raise: ORTInvalidValueError
 				whoseDescriptionIncludes: 'evaluate:'
 				description: 'It says what takes arrays'.
 			self
 				should: [ session evaluate: self rows outputs: #( 'total' ) ]
-				raise: ORTInvalidTensorError
+				raise: ORTInvalidValueError
 				whoseDescriptionIncludes: 'no output named ''total'''
 				description: 'It names the unknown output'.
-			self should: [ session evaluate: self rows outputs: #(  ) ] raise: ORTInvalidTensorError.
-			self should: [ session evaluate: self rows outputs: #( 'sum' 'sum' ) ] raise: ORTInvalidTensorError ]
+			self should: [ session evaluate: self rows outputs: #(  ) ] raise: ORTInvalidValueError.
+			self should: [ session evaluate: self rows outputs: #( 'sum' 'sum' ) ] raise: ORTInvalidValueError ]
 ]
 
 { #category : 'tests - model' }
@@ -269,6 +244,20 @@ ORTSessionTest >> testModelWithoutMetadata [
 	self assertEmpty: metadata producer.
 	self assertEmpty: metadata description.
 	self assertEmpty: metadata custom
+]
+
+{ #category : 'tests - errors' }
+ORTSessionTest >> testNamesThatAreNotInUTF8 [
+	"A name of the same size keeps the rest of the model right. The library itself refuses an unknown operator, with its name in the message."
+
+	self
+		should: [ ORTSession onBytes: (ORTTestModels strings copyReplaceAll: 'text' asByteArray with: #[ 116 101 120 255 ]) ]
+		raise: ORTInvalidStringError
+		withExceptionDo: [ :error | self assert: error bytes equals: #[ 116 101 120 255 ] ].
+	self
+		should: [ ORTSession onBytes: (ORTTestModels arithmetic copyReplaceAll: 'Add' asByteArray with: #[ 65 100 255 ]) ]
+		raise: ORTStatusError
+		withExceptionDo: [ :error | self assert: (error runtimeMessage includesSubstring: #[ 65 100 255 ] asString) ]
 ]
 
 { #category : 'tests - options' }
@@ -326,19 +315,4 @@ ORTSessionTest >> testStrings [
 		self
 			assert: ((session evaluate: { ('text' -> #( #( 'a' '' ) #( 'b' 'c' ) )) }) at: 'same')
 			equals: #( #( 'a' '' ) #( 'b' 'c' ) ) ]
-]
-
-{ #category : 'tests - model' }
-ORTSessionTest >> testTypesThatAreNotSupportedAreDescribed [
-
-	ORTSession onBytes: ORTTestModels otherOutputs do: [ :session |
-			self
-				assert: (session outputs collect: [ :each | each typeDescription ])
-				equals: #( 'tensor(float)' 'seq(tensor(float))' 'seq(map(int64,tensor(float)))' 'optional(tensor(float))' ).
-			self assert: (session outputs collect: [ :each | each isTensor ]) equals: #( true false false false ).
-			self
-				should: [ session outputs second type ]
-				raise: ORTUnsupportedTypeError
-				whoseDescriptionIncludes: 'seq(tensor(float))'
-				description: 'It names the type' ]
 ]

@@ -1,5 +1,5 @@
 "
-I run all the operator test cases of a directory that scripts/operator_cases.py wrote, and say what happened to each of them. No case disappears: the ones that are not compared are named with their reason.
+I run all the operator test cases of a directory that scripts/operator_cases.py wrote, and say what happened to each of them. No case disappears: each one is in one line of my table, and the ones with an input that the C API cannot make are named apart.
 
 Example:
 
@@ -54,9 +54,16 @@ ORTOperatorReport >> different [
 
 { #category : 'accessing' }
 ORTOperatorReport >> failing [
-	"The cases with dense tensors only that the runtime itself refuses, from Python too."
+	"The cases that the runtime itself refuses, from Python too."
 
-	^ cases select: [ :each | each isDense and: [ each pythonError isNotNil ] ]
+	^ cases select: [ :each | each pythonError isNotNil ]
+]
+
+{ #category : 'accessing' }
+ORTOperatorReport >> limited [
+	"The cases with an input that the C API cannot make. They count as nothing else."
+
+	^ cases select: [ :each | each limitation isNotNil ]
 ]
 
 { #category : 'printing' }
@@ -87,6 +94,22 @@ ORTOperatorReport >> markdown [
 				  titled: 'Pharo and Python differ'
 				  describedBy: [ :each | '; ' join: each differences ]
 				  on: stream;
+				  list: self limited
+				  titled: 'The C API cannot make an input'
+				  describedBy: [ :each |
+						  '{1}. With an empty sequence that a model makes, the output is {2} Python.' format: {
+									  each limitation.
+									  (each differences isEmpty
+										   ifTrue: [ 'the same as in' ]
+										   ifFalse: [ 'not the one of' ]) } ]
+				  on: stream;
+				  list: self nested
+				  titled: 'Sequences and optional values'
+				  describedBy: [ :each |
+						  '{1}: {2}' format: {
+									  each nested.
+									  each outcome } ]
+				  on: stream;
 				  list: self unexpected
 				  titled: 'The runtime gives something else than ONNX expects'
 				  describedBy: [ :each | '; ' join: each unexpected ]
@@ -94,17 +117,25 @@ ORTOperatorReport >> markdown [
 				  list: self failing
 				  titled: 'The runtime refuses the case'
 				  describedBy: [ :each | each pythonError at: 'message' ]
-				  on: stream;
-				  list: self notCompared
-				  titled: 'Not compared: a value is no dense tensor'
-				  describedBy: [ :each | each reason ]
 				  on: stream ]
 ]
 
 { #category : 'accessing' }
-ORTOperatorReport >> notCompared [
+ORTOperatorReport >> nested [
+	"The cases with a value that is no dense tensor."
 
 	^ cases reject: [ :each | each isDense ]
+]
+
+{ #category : 'private' }
+ORTOperatorReport >> rowsFor: someCases [
+	"Each case is in one of the last four rows."
+
+	^ {
+		  ('... that give what ONNX expects' -> (someCases select: [ :each | each isAsExpected ])).
+		  ('... that give something else than ONNX expects' -> (someCases intersection: self unexpected)).
+		  ('... that the runtime refuses' -> (someCases intersection: self failing)).
+		  ('... with an input that the C API cannot make' -> (someCases intersection: self limited)) }
 ]
 
 { #category : 'initialization' }
@@ -130,6 +161,8 @@ ORTOperatorReport >> shorten: aString [
 { #category : 'printing' }
 ORTOperatorReport >> summaryOn: aStream [
 
+	| dense |
+	dense := cases select: [ :each | each isDense ].
 	{
 		('# The operator cases of ONNX ' , (index at: 'onnx')).
 		''.
@@ -143,13 +176,9 @@ ORTOperatorReport >> summaryOn: aStream [
 				nextPutAll: line;
 				lf ].
 	{
-		('All' -> cases).
-		('Only dense tensors, so compared with Python' -> (cases select: [ :each | each isDense ])).
-		('... that give what ONNX expects' -> self asExpected).
-		('... that give something else than ONNX expects' -> self unexpected).
-		('... that the runtime refuses' -> self failing).
-		('Other values, so not compared' -> self notCompared).
-		('**Pharo and Python differ**' -> self different) } do: [ :each |
+		('All, each one compared with Python' -> cases).
+		('Only dense tensors' -> dense) } , (self rowsFor: dense) , { ('Sequences and optional values' -> self nested) }
+	, (self rowsFor: self nested) , { ('**Pharo and Python differ**' -> self different) } do: [ :each |
 			aStream
 				nextPutAll: ('| {1} | {2} |' format: {
 								 each key.

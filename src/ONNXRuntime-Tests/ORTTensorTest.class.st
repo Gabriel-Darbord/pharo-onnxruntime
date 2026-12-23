@@ -209,7 +209,7 @@ ORTTensorTest >> testValueThatDoesNotFitMakesNoTensor [
 { #category : 'private' }
 ORTTensorTest >> typeInTheLibraryOf: aTensor [
 
-	^ aTensor withAddress: [ :address :runtime | ((ORTTypeReader on: runtime) infoOfValueAt: address) type ]
+	^ aTensor withAddress: [ :address :runtime | ((ORTTypeReader on: runtime) typeOfValueAt: address) type ]
 ]
 
 { #category : 'private' }

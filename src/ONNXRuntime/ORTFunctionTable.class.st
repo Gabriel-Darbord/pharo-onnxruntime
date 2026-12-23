@@ -87,15 +87,25 @@ ORTFunctionTable >> functionFor: anEntry [
 ]
 
 { #category : 'private' }
+ORTFunctionTable >> messageOf: aStatus [
+	"The message may hold a name of the model that is not in UTF-8. It must not hide the error: each of its bytes becomes a character then."
+
+	| bytes |
+	bytes := (self call: 'GetErrorMessage' with: { aStatus }) bytesFromCString.
+	^ [ ORTInvalidStringError decode: bytes ]
+		  on: ORTInvalidStringError
+		  do: [ :error | bytes asString ]
+]
+
+{ #category : 'private' }
 ORTFunctionTable >> signalStatus: aStatus from: aName [
 	"The message is in the memory of the status: it is copied before the release."
 
 	| error |
 	error := [
-		         ORTStatusError new
-			         function: aName
-			         code: (self call: 'GetErrorCode' with: { aStatus })
-			         message: (self call: 'GetErrorMessage' with: { aStatus }) utf8StringFromCString ] ensure: [
-		         self call: 'ReleaseStatus' with: { aStatus } ].
+	         ORTStatusError new
+		         function: aName
+		         code: (self call: 'GetErrorCode' with: { aStatus })
+		         message: (self messageOf: aStatus) ] ensure: [ self call: 'ReleaseStatus' with: { aStatus } ].
 	error signal
 ]

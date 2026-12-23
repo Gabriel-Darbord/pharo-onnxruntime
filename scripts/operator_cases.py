@@ -20,7 +20,7 @@ What it writes, so that a reader needs no Protobuf library:
 
     cases.json          the versions, the options and the names of the cases
     <case>/model.onnx   the model
-    <case>/case.json    the tensors that go in, the ones ONNX expects, and
+    <case>/case.json    the values that go in, the ones ONNX expects, and
                         what Python gave: "outputs", or "error"
     <case>/tensors.bin  the elements of these tensors, one after the other
 
@@ -28,6 +28,16 @@ A tensor is {"name", "type", "shape"} and either "offset" and "length", its
 place in tensors.bin, or "strings". Its elements are laid out as in the memory
 of ONNX Runtime: little-endian, row by row, and packed in bytes from the low
 bits for the types smaller than a byte.
+
+A value that is no tensor has a "name", a "type" such as seq(tensor(float)), and
+one of these:
+
+    "sequence"          a list of values, in their order
+    "keys", "values"    two tensors of the same size: the entries of a map
+    "absent"            true, for an optional value that holds nothing
+
+The "type" of an optional value that holds something is the type of what it
+holds. A case with such a value has "nested", which names the first one.
 """
 
 import collections
@@ -74,7 +84,15 @@ def declared_type(type_proto):
         return f"seq({declared_type(type_proto.sequence_type.elem_type)})"
     if kind == "optional_type":
         return f"optional({declared_type(type_proto.optional_type.elem_type)})"
-    return str(kind)
+    if kind == "map_type":
+        key, value = type_proto.map_type.key_type, type_proto.map_type.value_type
+        return f"map({type_name(key)},{declared_type(value)})"
+    raise TypeError(f"no value of the kind {kind} can be written")
+
+
+def is_tensor(value):
+    """Whether a value of case.json is a tensor."""
+    return "shape" in value
 
 
 class TensorFile:
@@ -109,6 +127,31 @@ class TensorFile:
             return self.strings_tensor(name, array.shape, array.ravel().tolist())
         shape, data = memory_layout(value, elem_type)
         return self.bytes_tensor(name, elem_type, shape, data)
+
+    def add_value(self, name, type_proto, value):
+        """Adds a value of any kind, as the type the model declares."""
+        kind = type_proto.WhichOneof("value")
+        if kind == "tensor_type":
+            return self.add(name, type_proto.tensor_type.elem_type, value)
+        description = {"name": name, "type": declared_type(type_proto)}
+        if kind == "optional_type":
+            if value is None:
+                return description | {"absent": True}
+            return self.add_value(name, type_proto.optional_type.elem_type, value)
+        if kind == "sequence_type":
+            item_type = type_proto.sequence_type.elem_type
+            items = [self.add_value(f"{name}[{n}]", item_type, item) for n, item in enumerate(value, 1)]
+            return description | {"sequence": items}
+        key_type = type_proto.map_type.key_type
+        value_type = type_proto.map_type.value_type.tensor_type.elem_type
+        return description | {
+            "keys": self.map_tensor(f"{name} keys", key_type, value.keys()),
+            "values": self.map_tensor(f"{name} values", value_type, value.values()),
+        }
+
+    def map_tensor(self, name, elem_type, elements):
+        dtype = object if elem_type == TensorProto.STRING else helper.tensor_dtype_to_np_dtype(elem_type)
+        return self.add(name, elem_type, np.array(list(elements), dtype=dtype))
 
     def add_output(self, name, value):
         """Adds what Python gave: an OrtValue, or an array for a case with strings."""
@@ -158,6 +201,18 @@ def numpy_value(tensor, content):
     return array_of(tensor, content)
 
 
+def python_value(value, content):
+    """What the binding takes for a value of any kind."""
+    if is_tensor(value):
+        return numpy_value(value, content)
+    if "absent" in value:
+        return None
+    if "sequence" in value:
+        return [python_value(item, content) for item in value["sequence"]]
+    keys, values = (numpy_value(value[each], content).tolist() for each in ("keys", "values"))
+    return dict(zip(keys, values, strict=True))
+
+
 def array_of(tensor, content):
     proto = TensorProto(
         data_type=TensorProto.DataType.Value(tensor["type"].upper()),
@@ -186,18 +241,22 @@ def error_of(step, error):
 
 
 def python_result(model, inputs, output_names, content):
-    """What Python gives for a case whose values are all dense tensors."""
+    """What Python gives for a case: an error or the outputs."""
     try:
         session = open_session(model)
     except Exception as error:
         return {"error": error_of("open", error)}, None
-    # The binding makes no OrtValue of strings, and no array of the types that
-    # NumPy lacks: a case with strings goes in as arrays, any other as OrtValues.
-    strings = any(tensor["type"] == "string" for tensor in inputs)
-    convert, run = (
-        (numpy_value, session.run) if strings else (ort_value, session.run_with_ort_values)
+    # The binding makes no OrtValue of strings or of nested values, and no array
+    # of the types that NumPy lacks: a case with one of the first goes in and out
+    # as Python objects, any other as OrtValues.
+    objects = (
+        any(not is_tensor(value) or value["type"] == "string" for value in inputs)
+        or any(not output.type.startswith("tensor(") for output in session.get_outputs())
     )
-    feeds = {tensor["name"]: convert(tensor, content) for tensor in inputs}
+    convert, run = (
+        (python_value, session.run) if objects else (ort_value, session.run_with_ort_values)
+    )
+    feeds = {value["name"]: convert(value, content) for value in inputs}
     try:
         return None, run(output_names, feeds)
     except Exception as error:
@@ -209,28 +268,69 @@ def differences(case, expected, outputs):
     (onnx.backend.test.runner.Runner.assert_similar_outputs)."""
     found = []
     for wanted, given in zip(expected, outputs, strict=True):
-        name = wanted["name"]
-        if wanted["type"] != given["type"]:
-            found.append(f"{name}: type {given['type']}, expected {wanted['type']}")
-        elif wanted["shape"] != given["shape"]:
-            found.append(f"{name}: shape {given['shape']}, expected {wanted['shape']}")
-        elif wanted["type"] == "string":
-            if wanted["strings"] != given["strings"]:
-                found.append(f"{name}: other strings than expected")
-        else:
-            content = case.tensors.content
-            x, y = array_of(given, content), array_of(wanted, content)
-            try:
-                if np.issubdtype(y.dtype, np.floating) or y.dtype.kind == "V":
-                    np.testing.assert_allclose(
-                        x.astype(np.float64), y.astype(np.float64), rtol=case.rtol, atol=case.atol
-                    )
-                else:
-                    np.testing.assert_array_equal(x, y)
-            except AssertionError as error:
-                lines = [line.strip() for line in str(error).splitlines() if line.strip()]
-                found.append(f"{name}: " + "; ".join(lines[:2]))
+        found += value_differences(case, wanted, given)
     return found
+
+
+def value_differences(case, wanted, given):
+    name = wanted["name"]
+    if wanted["type"] != given["type"]:
+        return [f"{name}: type {given['type']}, expected {wanted['type']}"]
+    if is_tensor(wanted):
+        return tensor_differences(case, wanted, given)
+    if "absent" in wanted or "absent" in given:
+        same = "absent" in wanted and "absent" in given
+        return [] if same else [f"{name}: only one of the two values is absent"]
+    if "sequence" in wanted:
+        sizes = len(given["sequence"]), len(wanted["sequence"])
+        if sizes[0] != sizes[1]:
+            return [f"{name}: {sizes[0]} values, expected {sizes[1]}"]
+        pairs = zip(wanted["sequence"], given["sequence"], strict=True)
+        return [each for pair in pairs for each in value_differences(case, *pair)]
+    return [
+        each for part in ("keys", "values") for each in value_differences(case, wanted[part], given[part])
+    ]
+
+
+def tensor_differences(case, wanted, given):
+    name = wanted["name"]
+    if wanted["shape"] != given["shape"]:
+        return [f"{name}: shape {given['shape']}, expected {wanted['shape']}"]
+    if wanted["type"] == "string":
+        return [] if wanted["strings"] == given["strings"] else [f"{name}: other strings than expected"]
+    content = case.tensors.content
+    x, y = array_of(given, content), array_of(wanted, content)
+    try:
+        if np.issubdtype(y.dtype, np.floating) or y.dtype.kind == "V":
+            np.testing.assert_allclose(
+                x.astype(np.float64), y.astype(np.float64), rtol=case.rtol, atol=case.atol
+            )
+        else:
+            np.testing.assert_array_equal(x, y)
+    except AssertionError as error:
+        lines = [line.strip() for line in str(error).splitlines() if line.strip()]
+        return [f"{name}: " + "; ".join(lines[:2])]
+    return []
+
+
+def same_value(value, content, other, other_content):
+    """Whether two values have the same types, sizes, order and bytes."""
+    if isinstance(value, list):
+        return len(value) == len(other) and all(
+            same_value(one, content, two, other_content) for one, two in zip(value, other, strict=True)
+        )
+    if not isinstance(value, dict):
+        return value == other
+    if value.keys() != other.keys():
+        return False
+    if "offset" in value and (
+        content[value["offset"] : value["offset"] + value["length"]]
+        != other_content[other["offset"] : other["offset"] + other["length"]]
+    ):
+        return False
+    return all(
+        same_value(value[key], content, other[key], other_content) for key in value if key != "offset"
+    )
 
 
 class Case:
@@ -241,7 +341,7 @@ class Case:
         ((self.inputs, self.expected),) = test_case.data_sets
         self.tensors = TensorFile()
 
-    def not_dense(self):
+    def nested(self):
         """The first value of the model that is no dense tensor, or None."""
         for value in [*self.model.graph.input, *self.model.graph.output]:
             if value.type.WhichOneof("value") != "tensor_type":
@@ -258,24 +358,22 @@ class Case:
             "options": SESSION_OPTIONS,
         }
         model = self.model.SerializeToString()
-        reason = self.not_dense()
-        if reason:
-            description["notDense"] = reason
-            description["python"] = self.not_dense_result(model)
-            return model, description
+        nested = self.nested()
+        if nested:
+            description["nested"] = nested
 
         names = [value.name for value in graph.input]
         initialized = {initializer.name for initializer in graph.initializer}
         if len(self.inputs) != len(names):
             names = [name for name in names if name not in initialized]
-        types = {value.name: value.type.tensor_type.elem_type for value in [*graph.input, *graph.output]}
+        types = {value.name: value.type for value in [*graph.input, *graph.output]}
         output_names = [value.name for value in graph.output]
         inputs = [
-            self.tensors.add(name, types[name], value)
+            self.tensors.add_value(name, types[name], value)
             for name, value in zip(names, self.inputs, strict=True)
         ]
         expected = [
-            self.tensors.add(name, types[name], value)
+            self.tensors.add_value(name, types[name], value)
             for name, value in zip(output_names, self.expected, strict=True)
         ]
         description |= {"inputs": inputs, "expected": expected}
@@ -284,10 +382,7 @@ class Case:
         if error:
             description["python"] = error
             return model, description
-        outputs = [
-            self.tensors.add_output(name, value)
-            for name, value in zip(output_names, values, strict=True)
-        ]
+        outputs = self.outputs(self.tensors, output_names, values)
         description["python"] = {"outputs": outputs}
         changing = self.changing_outputs(model, inputs, outputs)
         if changing:
@@ -297,40 +392,28 @@ class Case:
             description["unexpected"] = found
         return model, description
 
+    def outputs(self, tensors, names, values):
+        """What Python gave, written in a file. A nested value has only the type
+        that the model declares; a tensor says its own."""
+        types = {value.name: value.type for value in self.model.graph.output}
+        return [
+            tensors.add_output(name, value)
+            if types[name].WhichOneof("value") == "tensor_type"
+            else tensors.add_value(name, types[name], value)
+            for name, value in zip(names, values, strict=True)
+        ]
+
     def changing_outputs(self, model, inputs, outputs):
         """The names of the outputs that are not the same at every run."""
         changing = set()
+        names = [output["name"] for output in outputs]
         for _ in range(RUNS - 1):
-            _, values = python_result(
-                model, inputs, [output["name"] for output in outputs], self.tensors.content
-            )
-            for output, value in zip(outputs, values, strict=True):
-                again = TensorFile()
-                tensor = again.add_output(output["name"], value)
-                same = tensor["shape"] == output["shape"] and (
-                    tensor["strings"] == output["strings"]
-                    if output["type"] == "string"
-                    else again.content
-                    == self.tensors.content[output["offset"] : output["offset"] + output["length"]]
-                )
-                if not same:
+            _, values = python_result(model, inputs, names, self.tensors.content)
+            again = TensorFile()
+            for output, other in zip(outputs, self.outputs(again, names, values), strict=True):
+                if not same_value(output, self.tensors.content, other, again.content):
                     changing.add(output["name"])
         return sorted(changing)
-
-    def not_dense_result(self, model):
-        """Whether Python runs it at all: its values are not compared."""
-        try:
-            session = open_session(model)
-        except Exception as error:
-            return {"error": error_of("open", error)}
-        names = [value.name for value in session.get_inputs()]
-        try:
-            session.run(None, dict(zip(names, self.inputs, strict=True)))
-        except Exception as error:
-            if type(error).__name__ in STATUS_CODES:
-                return {"error": error_of("run", error)}
-            return {"error": {"step": "run", "code": 0, "message": str(error)}}
-        return {"ran": True}
 
 
 def write_json(path, value):
@@ -346,7 +429,6 @@ def main(directory):
         cases = loader.load_node_model_tests()
     counts = collections.Counter()
     names = []
-    unexpected = {}
     for test_case in cases:
         case = Case(test_case)
         model, description = case.description()
@@ -356,14 +438,13 @@ def main(directory):
         (target / "tensors.bin").write_bytes(case.tensors.content)
         write_json(target / "case.json", description)
         names.append(case.name)
-        kind = "not dense" if "notDense" in description else "dense"
+        kind = "nested" if "nested" in description else "dense"
         counts[kind] += 1
         counts[f"{kind}, {'failed' if 'error' in description['python'] else 'ran'}"] += 1
         if "changing" in description:
-            counts["dense, ran, outputs change"] += 1
+            counts[f"{kind}, ran, outputs change"] += 1
         if "unexpected" in description:
-            unexpected[case.name] = description["unexpected"]
-    counts["dense, ran, not as ONNX expects"] = len(unexpected)
+            counts[f"{kind}, ran, not as ONNX expects"] += 1
     index = {
         "onnx": onnx.__version__,
         "onnxruntime": ort.__version__,

@@ -22,16 +22,19 @@ ORTOperatorCasesTest >> casesDirectory [
 
 { #category : 'tests' }
 ORTOperatorCasesTest >> testSameAsPython [
-	"The script writes 1,884 cases, and at least 1,569 of them give what ONNX expects. Fewer means that it loses some."
+	"The script writes 1,884 cases, and at least 1,591 of them give what ONNX expects. Fewer means that it loses some. The C API lacks one thing that Python has: it cannot make an empty sequence."
 
 	| report |
 	self timeLimit: 10 minutes.
 	self needLibrary.
 	report := ORTOperatorReport on: self casesDirectory.
 	self write: report markdown.
+	self assertEmpty: (report different collect: [ :each | each name -> each differences first ]).
 	self assert: report cases size equals: 1884.
-	self assert: report asExpected size >= 1569.
-	self assertEmpty: (report different collect: [ :each | each name -> each differences first ])
+	self assert: (report cases collect: [ :each | each name ] as: Set) size equals: 1884.
+	self assert: report nested size equals: 29.
+	self assert: (report limited collect: [ :each | each name ]) equals: #( 'test_loop13_seq' ).
+	self assert: report asExpected size >= 1591
 ]
 
 { #category : 'private' }

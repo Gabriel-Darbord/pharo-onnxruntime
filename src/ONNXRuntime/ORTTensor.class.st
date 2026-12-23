@@ -10,18 +10,14 @@ Example:
 	tensor asNestedArray.   ""#(#(1.0 2.0 3.0) #(4.0 5.0 6.0))""
 	tensor close
 
-Close me when you no longer need me: my memory is not in the image. Once I am closed, asking for my values signals an ORTClosedError, and so does closing me again. If you forget, the garbage collector releases my memory some time later.
-
 Instance variables:
-- handle: the ORTHandle of my native value
 - type: my ORTElementType
 - shape: an array of integers
 "
 Class {
 	#name : 'ORTTensor',
-	#superclass : 'Object',
+	#superclass : 'ORTValue',
 	#instVars : [
-		'handle',
 		'type',
 		'shape'
 	],
@@ -181,15 +177,6 @@ ORTTensor class >> isNested: anObject [
 	^ anObject isCollection and: [ anObject isSequenceable and: [ anObject isString not ] ]
 ]
 
-{ #category : 'instance creation' }
-ORTTensor class >> onAddress: anAddress of: aRuntime [
-	"The tensor that a run answered. It takes the native value, and releases it when it is no dense tensor."
-
-	^ self new
-		  address: anAddress of: aRuntime;
-		  yourself
-]
-
 { #category : 'private' }
 ORTTensor class >> refuseRagged: anObject at: aDepth [
 
@@ -209,20 +196,12 @@ ORTTensor class >> shapeOf: anObject to: aStream [
 ]
 
 { #category : 'initialization' }
-ORTTensor >> address: anAddress of: aRuntime [
+ORTTensor >> address: anAddress of: aRuntime type: aTensorType [
+	"Take a native tensor of this type and shape."
 
-	aRuntime critical: [
-			[ self readTypeAndShapeAt: anAddress of: aRuntime ] ifCurtailed: [ aRuntime call: 'ReleaseValue' with: { anAddress } ].
-			self own: anAddress of: aRuntime ]
-]
-
-{ #category : 'calling' }
-ORTTensor >> addressFor: aRuntime [
-	"My address for a call of this runtime. The caller holds its mutex."
-
-	handle runtime == aRuntime ifTrue: [ ^ handle address ].
-	self withAddress: [ :address :runtime | address ].
-	ORTInvalidTensorError signal: 'This tensor was made by another library than this session.'
+	type := aTensorType elementType.
+	shape := aTensorType shape.
+	self own: anAddress of: aRuntime
 ]
 
 { #category : 'private' }
@@ -249,7 +228,13 @@ ORTTensor >> allocateIn: aRuntime [
 ORTTensor >> asNestedArray [
 	"My elements in arrays of arrays, one level for each dimension. Without a dimension, my only element."
 
-	^ self nest: self values readStream level: 1
+	^ self valueType nest: self values
+]
+
+{ #category : 'converting' }
+ORTTensor >> asPharoValue [
+
+	^ self asNestedArray
 ]
 
 { #category : 'accessing' }
@@ -259,71 +244,25 @@ ORTTensor >> bytes [
 	^ self withAddress: [ :address :runtime | type bytesOf: address of: runtime ]
 ]
 
-{ #category : 'closing' }
-ORTTensor >> close [
-	"Release my memory. After that I hold nothing, and closing me again is an error."
-
-	handle release
-]
-
-{ #category : 'closing' }
-ORTTensor >> closeAfter: aBlock [
-	"Evaluate the block with me, then close me, unless the block did it."
-
-	^ [ aBlock value: self ] ensure: [ handle releaseIfOpen ]
-]
-
 { #category : 'accessing' }
 ORTTensor >> elementType [
 
 	^ type
 ]
 
-{ #category : 'closing' }
-ORTTensor >> isClosed [
-	"Whether my memory is gone: I was closed, or the image was started again."
-
-	^ handle isOpen not
-]
-
 { #category : 'private' }
-ORTTensor >> nest: aStream level: aLevel [
+ORTTensor >> kind [
 
-	aLevel > shape size ifTrue: [ ^ aStream next ].
-	^ (1 to: (shape at: aLevel)) collect: [ :each | self nest: aStream level: aLevel + 1 ] as: Array
-]
-
-{ #category : 'private' }
-ORTTensor >> own: anAddress of: aRuntime [
-
-	handle := aRuntime
-		          own: anAddress
-		          releasedBy: 'ReleaseValue'
-		          named: 'tensor'
-		          for: self
+	^ 'tensor'
 ]
 
 { #category : 'printing' }
-ORTTensor >> printOn: aStream [
+ORTTensor >> printContentOn: aStream [
 
-	super printOn: aStream.
-	type ifNil: [ ^ self ].
 	aStream
-		nextPut: $(;
 		nextPutAll: type name;
 		space;
-		print: shape.
-	self isClosed ifTrue: [ aStream nextPutAll: ' closed' ].
-	aStream nextPut: $)
-]
-
-{ #category : 'private' }
-ORTTensor >> readTypeAndShapeAt: anAddress of: aRuntime [
-
-	| info |
-	info := (ORTTypeReader on: aRuntime) infoOfValueAt: anAddress.
-	type := info elementType.
-	shape := info shape
+		print: shape
 ]
 
 { #category : 'accessing' }
@@ -336,7 +275,7 @@ ORTTensor >> shape [
 ORTTensor >> size [
 	"How many elements I have."
 
-	^ shape inject: 1 into: [ :product :each | product * each ]
+	^ self valueType size
 ]
 
 { #category : 'accessing' }
@@ -360,17 +299,14 @@ ORTTensor >> type: anElementType shape: aShape content: anObject in: aRuntime [
 ]
 
 { #category : 'accessing' }
+ORTTensor >> valueType [
+
+	^ ORTTensorType code: type code shape: self shape
+]
+
+{ #category : 'accessing' }
 ORTTensor >> values [
 	"A copy of my elements in an array, in row-major order."
 
 	^ self withAddress: [ :address :runtime | type valuesOf: address count: self size of: runtime ]
-]
-
-{ #category : 'calling' }
-ORTTensor >> withAddress: aBlock [
-	"Evaluate the block with my address and my runtime, while nobody can close me."
-
-	| runtime |
-	runtime := handle runtime.
-	^ runtime critical: [ aBlock value: handle address value: runtime ]
 ]

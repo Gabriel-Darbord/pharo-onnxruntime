@@ -79,7 +79,7 @@ ORTLibraryTest >> testAnotherLibraryLeavesTheOldSessionsAlone [
 					ORTTensor from: #( 1 2 ) type: #float do: [ :new |
 							self
 								should: [ session run: { ('x' -> new) } ]
-								raise: ORTInvalidTensorError
+								raise: ORTInvalidValueError
 								whoseDescriptionIncludes: 'another library'
 								description: 'A tensor of the new library is refused' ].
 					ORTSession
@@ -204,6 +204,44 @@ ORTLibraryTest >> testMissingPathSaysWhatToDo [
 	self should: [ ORTLibrary find ] raise: ORTLibraryNotFoundError withExceptionDo: [ :error |
 			#( '/no/such/library' 'ORTLibrary path:' 'ORTDownloader new download' ) do: [ :part |
 				self assert: (error messageText includesSubstring: part) ] ]
+]
+
+{ #category : 'tests' }
+ORTLibraryTest >> testNestedValuesOfAnotherLibrary [
+	"A sequence and its values belong to one library."
+
+	| file |
+	file := self needLibrary library file.
+	ORTSession onBytes: ORTTestModels sequences do: [ :session |
+			ORTTensor from: #( 1 2 ) type: #float do: [ :old |
+					ORTSequence withAll: { old } do: [ :sequence |
+							ORTLibrary path: file.
+							ORTTensor from: #( 1 2 ) type: #float do: [ :new |
+									self
+										should: [
+												ORTSequence withAll: {
+														old.
+														new } ]
+										raise: ORTInvalidValueError
+										whoseDescriptionIncludes: '[2]: This tensor was made by another library'
+										description: 'It says which one' ].
+							ORTSequence from: #( 1 ) type: #float do: [ :new |
+									self
+										should: [ session run: { ('tensors' -> new) } ]
+										raise: ORTInvalidValueError
+										whoseDescriptionIncludes: 'input tensors: This sequence was made by another library'
+										description: 'It says which one' ].
+							"What the old library made goes on with it."
+							self assert: ((session evaluate: { ('tensors' -> #( 1 2 )) }) at: 'length') equals: 2.
+							(sequence at: 1) closeAfter: [ :tensor |
+									ORTSequence
+										withAll: {
+												old.
+												tensor }
+										do: [ :both |
+												(session run: { ('tensors' -> both) } outputs: #( 'same' )) do: [ :each |
+														self assert: each asPharoValue equals: #( #( 1.0 2.0 ) #( 1.0 2.0 ) ).
+														each close ] ] ] ] ] ]
 ]
 
 { #category : 'tests' }

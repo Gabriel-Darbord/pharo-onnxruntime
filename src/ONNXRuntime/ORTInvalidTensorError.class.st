@@ -7,7 +7,7 @@ Example:
 "
 Class {
 	#name : 'ORTInvalidTensorError',
-	#superclass : 'ORTError',
+	#superclass : 'ORTInvalidValueError',
 	#category : 'ONNXRuntime-Errors',
 	#package : 'ONNXRuntime',
 	#tag : 'Errors'
