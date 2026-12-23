@@ -80,9 +80,16 @@ ORTSession onBytes: ORTIris model do: [ :session |
 
 [Limits](docs/limits.md) gives the details.
 
-To train a network, or to run one that is written in Pharo itself, look at
-[Rudesheim Neural Network](https://github.com/devid-rudesheim/NeuralNetwork-Rudesheim-Pharo).
-It also imports ONNX files, for the kinds of layers that it implements.
+## Related projects
+
+- [Rudesheim Neural Network](https://github.com/devid-rudesheim/NeuralNetwork-Rudesheim-Pharo)
+  trains and runs networks that are written in Pharo itself. It also imports ONNX
+  files, for the kinds of layers that it implements.
+- [PharoInfer](https://github.com/pharo-llm/pharo-infer) runs language models in the
+  format GGUF, with llama.cpp.
+- [HeuristicCompletion](https://github.com/omarabedelkader/HeuristicCompletion-Benchmarks-Multiples)
+  compares ways to complete Pharo code. It asks language models through a separate
+  server.
 
 ## Documentation
 
