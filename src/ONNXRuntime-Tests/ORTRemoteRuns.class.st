@@ -206,12 +206,14 @@ ORTRemoteRuns >> send: aSymbol with: aDictionary [
 
 { #category : 'serving' }
 ORTRemoteRuns >> serve [
-	"The heart has the priority of the user interface, as the process that does what is asked: what stops one of them would freeze the windows."
+	"The heart has the priority of the user interface, as the process that does what is asked: what stops one of them would freeze the windows.
+	The program that started me may know only a script that started the VM, so I say which process I am."
 
 	| heart |
 	stream
 		autoFlush: false;
 		shouldSignal: false.
+	self send: #ready with: { (#pid -> LibC uniqueInstance getpid) } asDictionary.
 	heart := [
 		         [
 			         self send: #beat.

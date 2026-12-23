@@ -42,6 +42,7 @@ import os
 import pathlib
 import platform
 import queue
+import signal
 import socket
 import subprocess
 import sys
@@ -151,16 +152,19 @@ class Image:
         listener.settimeout(LIMIT)
         port = listener.getsockname()[1]
         self.output = tempfile.TemporaryFile("w+", errors="replace")
+        # The VM can be a script that only a shell starts, as the one of
+        # smalltalkCI. Its processes make a group, which stop() ends.
         self.process = subprocess.Popen(
-            [vm, "--headless", image, "--no-default-preferences", "eval", f"ORTRemoteRuns serveOn: {port}"],
+            ["sh", "-c", '"$0" "$@"', vm, "--headless", image, "--no-default-preferences", "eval", f"ORTRemoteRuns serveOn: {port}"],
             cwd=pathlib.Path(image).parent,
             stdout=self.output,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         try:
             self.connection, _ = listener.accept()
         except TimeoutError:
-            self.process.kill()
+            self.stop()
             raise SystemExit("FAILED: the image did not start")
         finally:
             listener.close()
@@ -170,6 +174,12 @@ class Image:
         self.events = queue.Queue()
         self.ids = 0
         threading.Thread(target=self.read, daemon=True).start()
+        try:
+            _, event = self.expect("ready")
+        except SystemExit:
+            self.stop()
+            raise
+        self.pid = event["pid"]
 
     def read(self):
         try:
@@ -232,9 +242,9 @@ class Image:
     def processor_time(self):
         """The seconds of processor time that the VM used until now."""
         if sys.platform == "linux":
-            fields = pathlib.Path(f"/proc/{self.process.pid}/stat").read_text().rsplit(")", 1)[1].split()
+            fields = pathlib.Path(f"/proc/{self.pid}/stat").read_text().rsplit(")", 1)[1].split()
             return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
-        text = subprocess.check_output(["ps", "-o", "time=", "-p", str(self.process.pid)], text=True)
+        text = subprocess.check_output(["ps", "-o", "time=", "-p", str(self.pid)], text=True)
         seconds = 0.0
         for part in text.strip().split(":"):
             seconds = seconds * 60 + float(part)
@@ -242,7 +252,7 @@ class Image:
 
     def memory(self):
         """What the VM holds in memory, in MiB."""
-        text = subprocess.check_output(["ps", "-o", "rss=", "-p", str(self.process.pid)], text=True)
+        text = subprocess.check_output(["ps", "-o", "rss=", "-p", str(self.pid)], text=True)
         return int(text) / 1024
 
     def quit(self):
@@ -254,10 +264,10 @@ class Image:
         check(code == 0, f"the image ended with the code {code}")
 
     def stop(self):
-        """After a failure: show what the VM wrote, and end the process that
+        """After a failure: show what the VM wrote, and end the processes that
         this script started."""
         if self.process.poll() is None:
-            self.process.kill()
+            os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
         self.output.seek(0)
         print(self.output.read()[-3000:], file=sys.stderr)
