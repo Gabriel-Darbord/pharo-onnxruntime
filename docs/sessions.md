@@ -121,7 +121,7 @@ What you do not set is left to ONNX Runtime.
 
 They are all subclasses of `ORTError`. The message starts with the input or the
 output where the problem is, and `location` answers it, such as
-`'input images[2]'`. It is `nil` when there is no such place.
+`'input images[2]'`. It is empty when there is no such place.
 
 ## With DataFrame
 
