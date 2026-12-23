@@ -14,6 +14,7 @@ that the method holds, in base64.
 
 import base64
 
+import onnx
 from onnx import TensorProto, helper
 
 FLOAT = TensorProto.FLOAT
@@ -22,6 +23,13 @@ DOUBLE = TensorProto.DOUBLE
 STRING = TensorProto.STRING
 OPSETS = [helper.make_opsetid("", 18), helper.make_opsetid("ai.onnx.ml", 3)]
 MICROSOFT = helper.make_opsetid("com.microsoft", 1)
+
+# The model mul_1.onnx of the tests of ONNX Runtime 1.32.0, unchanged. MIT licence.
+# https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/test/testdata/mul_1.onnx
+MUL_1 = (
+    "CAMSBmNoZW50YTpwChUKAVgKAVcSAVkaBW11bF8xIgNNdWwSCG11bCB0ZXN0KiMIAwgCEAEiGAAAgD8AAABAAABAQA"
+    "AAgEAAAKBAAADAQEIBV1oTCgFYEg4KDAgBEggKAggDCgIIAmITCgFZEg4KDAgBEggKAggDCgIIAkIECgAQBw=="
+)
 
 
 def tensor(name, type, shape):
@@ -271,6 +279,44 @@ def models():
             helper.make_tensor("scale", FLOAT, [1], [2]),
         ],
     )
+
+    # A run as long as the caller asks: "steps" products of matrices, one after
+    # the other. ONNX Runtime can stop between two nodes, so between two steps.
+    # The hyperbolic tangent keeps the numbers small.
+    counter = tensor("step", INT64, [])
+    condition = tensor("goes_on", TensorProto.BOOL, [])
+    body = helper.make_graph(
+        [
+            node("MatMul", ["before", "x"], ["product"]),
+            node("Tanh", ["product"], ["after"]),
+            node("Identity", ["goes_on"], ["still_goes_on"]),
+        ],
+        "body",
+        [counter, condition, tensor("before", FLOAT, ["n", "n"])],
+        [tensor("still_goes_on", TensorProto.BOOL, []), tensor("after", FLOAT, ["n", "n"])],
+    )
+    yield "repeatedProduct", model(
+        "repeated_product",
+        [node("Loop", ["steps", "", "x"], ["y"], body=body)],
+        [tensor("steps", INT64, []), tensor("x", FLOAT, ["n", "n"])],
+        [tensor("y", FLOAT, ["n", "n"])],
+    )
+
+    # One node that takes long: nothing can stop inside it. It multiplies a
+    # square matrix of ones by itself, so the answer is the size of a side.
+    yield "singleProduct", model(
+        "single_product",
+        [
+            node("ConstantOfShape", ["shape"], ["ones"], value=helper.make_tensor("one", FLOAT, [1], [1])),
+            node("MatMul", ["ones", "ones"], ["product"]),
+            node("ReduceMax", ["product"], ["largest"], keepdims=0),
+        ],
+        [tensor("shape", INT64, [2])],
+        [tensor("largest", FLOAT, [])],
+    )
+
+    # Squares its input "X" of the shape 3 x 2 into "Y".
+    yield "squares", onnx.load_from_string(base64.b64decode(MUL_1))
 
 
 if __name__ == "__main__":

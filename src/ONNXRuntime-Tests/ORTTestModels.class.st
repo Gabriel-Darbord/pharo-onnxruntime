@@ -68,6 +68,13 @@ ORTTestModels class >> otherOutputs [
 ]
 
 { #category : 'models' }
+ORTTestModels class >> repeatedProduct [
+
+	^ 'CAo6ywIK9wEKBXN0ZXBzCgAKAXgSAXkiBExvb3Aq3wEKBGJvZHky0wEKHAoGYmVmb3JlCgF4Egdwcm9kdWN0IgZNYXRNdWwKFgoHcHJvZHVjdBIFYWZ0ZXIiBFRhbmgKIgoHZ29lc19vbhINc3RpbGxfZ29lc19vbiIISWRlbnRpdHkSBGJvZHlaDgoEc3RlcBIGCgQIBxIAWhEKB2dvZXNfb24SBgoECAkSAFoaCgZiZWZvcmUSEAoOCAESCgoDEgFuCgMSAW5iFwoNc3RpbGxfZ29lc19vbhIGCgQICRIAYhkKBWFmdGVyEhAKDggBEgoKAxIBbgoDEgFuoAEFEhByZXBlYXRlZF9wcm9kdWN0Wg8KBXN0ZXBzEgYKBAgHEgBaFQoBeBIQCg4IARIKCgMSAW4KAxIBbmIVCgF5EhAKDggBEgoKAxIBbgoDEgFuQgQKABASQg4KCmFpLm9ubngubWwQAw=='
+		  base64Decoded
+]
+
+{ #category : 'models' }
 ORTTestModels class >> reshape [
 
 	^ 'CAo6YgogCgRkYXRhCgVzaGFwZRIIcmVzaGFwZWQiB1Jlc2hhcGUSB3Jlc2hhcGVaEAoEZGF0YRIICgYIARICCgBaEQoFc2hhcGUSCAoGCAcSAgoAYhAKCHJlc2hhcGVkEgQKAggBQgQKABASQg4KCmFpLm9ubngubWwQAw==' base64Decoded
@@ -115,9 +122,25 @@ ORTTestModels class >> sequencesOfTablesAndNumbers [
 ]
 
 { #category : 'models' }
+ORTTestModels class >> singleProduct [
+
+	^ 'CAo6xAEKOwoFc2hhcGUSBG9uZXMiD0NvbnN0YW50T2ZTaGFwZSobCgV2YWx1ZSoPCAEQASIEAACAP0IDb25loAEECh0KBG9uZXMKBG9uZXMSB3Byb2R1Y3QiBk1hdE11bAouCgdwcm9kdWN0EgdsYXJnZXN0IglSZWR1Y2VNYXgqDwoIa2VlcGRpbXMYAKABAhIOc2luZ2xlX3Byb2R1Y3RaEwoFc2hhcGUSCgoICAcSBAoCCAJiEQoHbGFyZ2VzdBIGCgQIARIAQgQKABASQg4KCmFpLm9ubngubWwQAw=='
+		  base64Decoded
+]
+
+{ #category : 'models' }
 ORTTestModels class >> sparseInput [
 
 	^ 'CAo6mgEKPAoGc3BhcnNlCgVkZW5zZRIHcHJvZHVjdCITU3BhcnNlVG9EZW5zZU1hdE11bDoNY29tLm1pY3Jvc29mdBIMc3BhcnNlX2lucHV0WhgKBnNwYXJzZRIOQgwIARIICgIIAgoCCAJaFwoFZGVuc2USDgoMCAESCAoCCAIKAggCYhkKB3Byb2R1Y3QSDgoMCAESCAoCCAIKAggCQgQKABASQg4KCmFpLm9ubngubWwQA0IRCg1jb20ubWljcm9zb2Z0EAE='
+		  base64Decoded
+]
+
+{ #category : 'models' }
+ORTTestModels class >> squares [
+	"The model mul_1.onnx of ONNX Runtime 1.32.0, unchanged, under the MIT licence.
+	https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/test/testdata/mul_1.onnx"
+
+	^ 'CAMSBmNoZW50YTpwChUKAVgKAVcSAVkaBW11bF8xIgNNdWwSCG11bCB0ZXN0KiMIAwgCEAEiGAAAgD8AAABAAABAQAAAgEAAAKBAAADAQEIBV1oTCgFYEg4KDAgBEggKAggDCgIIAmITCgFZEg4KDAgBEggKAggDCgIIAkIECgAQBw=='
 		  base64Decoded
 ]
 
