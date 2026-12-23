@@ -7,12 +7,14 @@ Example:
 
 Instance variables:
 - calls: a bag of names of functions
+- mutex: held while the bag changes
 "
 Class {
 	#name : 'ORTCountingTable',
 	#superclass : 'ORTFunctionTable',
 	#instVars : [
-		'calls'
+		'calls',
+		'mutex'
 	],
 	#category : 'ONNXRuntime-Tests-Support',
 	#package : 'ONNXRuntime-Tests',
@@ -54,7 +56,7 @@ ORTCountingTable class >> watch: aBlock [
 { #category : 'calling' }
 ORTCountingTable >> call: aName with: arguments [
 
-	calls add: aName.
+	self count: aName.
 	^ super call: aName with: arguments
 ]
 
@@ -64,11 +66,26 @@ ORTCountingTable >> calls [
 	^ calls
 ]
 
+{ #category : 'private' }
+ORTCountingTable >> count: aName [
+	"A cancel makes its call while another process makes others."
+
+	mutex critical: [ calls add: aName ]
+]
+
 { #category : 'initialization' }
 ORTCountingTable >> initialize [
 
 	super initialize.
-	calls := Bag new
+	calls := Bag new.
+	mutex := Mutex new
+]
+
+{ #category : 'calling' }
+ORTCountingTable >> pendingCall: aName with: arguments in: aWorker [
+
+	self count: aName.
+	^ super pendingCall: aName with: arguments in: aWorker
 ]
 
 { #category : 'counting' }

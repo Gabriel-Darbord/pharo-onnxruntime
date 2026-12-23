@@ -1,7 +1,7 @@
 "
 I am ONNX Runtime loaded in this process: its function table, its environment and its default allocator. There is one current instance, made at the first use, and made again after the image was started again.
 
-I make every native call, one at a time: a call and the checks before it run in #critical:, so that no other process closes a tensor or a session between the check and the call.
+I make the native calls one at a time: a call and the checks before it run in #critical:, so that no other process closes a tensor or a session between the check and the call. A run that was asked with #runAsync: or #evaluateAsync: is the exception. It works in a thread of its own, for my ORTRunQueue, and holds what it uses in another way: see ORTHandle.
 
 The official builds of ONNX Runtime send usage events to Microsoft. I turn this off before I load the library.
 
@@ -15,7 +15,8 @@ Instance variables:
 - table: the functions of the C API
 - environment: the address of the OrtEnv
 - allocator: the address of the default OrtAllocator
-- mutex: held during every native call
+- mutex: held during the native calls that I make myself
+- runQueue: the runs that go on while the image works
 - workingSession: the session of the image in which my addresses are valid
 "
 Class {
@@ -28,7 +29,8 @@ Class {
 		'allocator',
 		'mutex',
 		'workingSession',
-		'version'
+		'version',
+		'runQueue'
 	],
 	#classInstVars : [
 		'current',
@@ -86,6 +88,23 @@ ORTRuntime >> allocator [
 ]
 
 { #category : 'strings' }
+ORTRuntime >> cStringArrayFrom: aCollection [
+	"An association from an array of pointers to C strings, which is nil when there are none, to the byte array that holds them all. That one stays where it is, and whoever uses the pointers keeps it alive."
+
+	| content offsets pointers start |
+	aCollection ifEmpty: [ ^ nil -> nil ].
+	offsets := OrderedCollection new: aCollection size.
+	content := ByteArray streamContents: [ :stream |
+			           aCollection do: [ :each |
+					           offsets add: stream position.
+					           stream nextPutAll: (self cStringFrom: each) ] ].
+	start := content tfPointerAddress asInteger.
+	pointers := ByteArray new: offsets size * ExternalAddress wordSize.
+	offsets withIndexDo: [ :offset :index | pointers uint64AtOffset: index - 1 * ExternalAddress wordSize put: start + offset ].
+	^ pointers -> content
+]
+
+{ #category : 'strings' }
 ORTRuntime >> cStringFrom: aString [
 
 	| bytes |
@@ -131,6 +150,7 @@ ORTRuntime >> initialize [
 
 	super initialize.
 	mutex := Mutex new.
+	runQueue := ORTRunQueue on: self.
 	workingSession := Smalltalk session
 ]
 
@@ -216,6 +236,13 @@ ORTRuntime >> pointersTo: addresses [
 	^ pointers
 ]
 
+{ #category : 'accessing' }
+ORTRuntime >> runQueue [
+	"Where the runs of #runAsync: and #evaluateAsync: wait for their turn."
+
+	^ runQueue
+]
+
 { #category : 'calling' }
 ORTRuntime >> sizeFrom: aBlock [
 	"The size_t that a call writes where the argument of the block points."
@@ -299,18 +326,11 @@ ORTRuntime >> version [
 
 { #category : 'strings' }
 ORTRuntime >> withCStrings: aCollection do: aBlock [
-	"Evaluate the block with an array of pointers to C strings, all copied into one byte array. Nil when there are no strings.
-	That array stays where it is, and alive, until I return."
+	"Evaluate the block with an array of pointers to C strings, which are alive until I return. Nil when there are no strings."
 
-	| content offsets pointers start |
-	aCollection ifEmpty: [ ^ aBlock value: nil ].
-	offsets := OrderedCollection new: aCollection size.
-	content := ByteArray streamContents: [ :stream |
-			           aCollection do: [ :each |
-					           offsets add: stream position.
-					           stream nextPutAll: (self cStringFrom: each) ] ].
-	start := content tfPointerAddress asInteger.
-	pointers := ByteArray new: offsets size * ExternalAddress wordSize.
-	offsets withIndexDo: [ :offset :index | pointers uint64AtOffset: index - 1 * ExternalAddress wordSize put: start + offset ].
-	^ aBlock value: pointers
+	| strings answer |
+	strings := self cStringArrayFrom: aCollection.
+	answer := aBlock value: strings key.
+	strings value: nil.
+	^ answer
 ]

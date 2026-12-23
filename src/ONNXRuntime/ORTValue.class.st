@@ -84,6 +84,15 @@ ORTValue >> closeIfOpen [
 	handle releaseIfOpen
 ]
 
+{ #category : 'calling' }
+ORTValue >> holdFor: aRuntime [
+	"Keep my memory for a run of this runtime, also when I am closed before its end. Answer what the run lets go of. The caller holds the mutex of the runtime."
+
+	self addressFor: aRuntime.
+	handle hold.
+	^ handle
+]
+
 { #category : 'testing' }
 ORTValue >> isAbsent [
 	"Whether I am an optional value that is absent."

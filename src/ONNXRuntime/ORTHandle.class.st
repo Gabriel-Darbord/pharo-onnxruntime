@@ -3,6 +3,8 @@ I own one object of ONNX Runtime and release it once. After that, and after the 
 
 An object that nobody closes does not leak: I am its finalizer, and release the native object when the garbage collector finds that nobody uses its owner.
 
+A run that goes on while the image works holds me. When I am released during that time, I am closed at once for everybody, but the native object lives until the last run lets go of me.
+
 Example, how a tensor keeps its OrtValue:
 
 	handle := ORTRuntime current own: anAddress releasedBy: 'ReleaseValue' named: 'tensor' for: aTensor.
@@ -14,6 +16,8 @@ Instance variables:
 - address: where the object is, or nil once released
 - releaser: the name of the function that releases it
 - description: what my owner is, for the messages of my errors
+- holds: how many runs use the object now
+- deferred: the address to release after the last of them, or nil
 "
 Class {
 	#name : 'ORTHandle',
@@ -22,7 +26,9 @@ Class {
 		'runtime',
 		'address',
 		'releaser',
-		'description'
+		'description',
+		'holds',
+		'deferred'
 	],
 	#category : 'ONNXRuntime-Native',
 	#package : 'ONNXRuntime',
@@ -46,21 +52,51 @@ ORTHandle >> finalize [
 	self releaseIfOpen
 ]
 
+{ #category : 'holding' }
+ORTHandle >> hold [
+	"Keep the native object alive until #letGo, also when I am released before. The caller holds the mutex of the runtime."
+
+	self address.
+	holds := holds + 1
+]
+
+{ #category : 'initialization' }
+ORTHandle >> initialize [
+
+	super initialize.
+	holds := 0
+]
+
 { #category : 'testing' }
 ORTHandle >> isOpen [
 
 	^ address isNotNil and: [ runtime isValid ]
 ]
 
+{ #category : 'holding' }
+ORTHandle >> letGo [
+	"The run that held me is over. The last one releases what was released in the meantime. After the image was started again, there is nothing left to release."
+
+	runtime critical: [
+			| released |
+			holds := holds - 1.
+			(holds = 0 and: [ deferred isNotNil ]) ifTrue: [
+					released := deferred.
+					deferred := nil.
+					runtime isValid ifTrue: [ runtime call: releaser with: { released } ] ] ]
+]
+
 { #category : 'releasing' }
 ORTHandle >> release [
-	"Release the native object. The second time is an error, as any other use."
+	"Release the native object, or leave that to the last run that uses it. The second time is an error, as any other use."
 
 	runtime critical: [
 			| released |
 			released := self address.
 			address := nil.
-			runtime call: releaser with: { released } ]
+			holds = 0
+				ifTrue: [ runtime call: releaser with: { released } ]
+				ifFalse: [ deferred := released ] ]
 ]
 
 { #category : 'releasing' }
