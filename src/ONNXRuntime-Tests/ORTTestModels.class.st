@@ -20,6 +20,13 @@ ORTTestModels class >> arithmetic [
 ]
 
 { #category : 'models' }
+ORTTestModels class >> brokenStrings [
+
+	^ 'CAo6kwIKMRIFbmFtZXMiCENvbnN0YW50Kh4KBXZhbHVlKhIIAhAIMgJvazIB/0IFbmFtZXOgAQQKIwoFbmFtZXMSB3NldmVyYWwiEVNlcXVlbmNlQ29uc3RydWN0CkUKBnNjb3JlcxIGYnlOYW1lIgZaaXBNYXAqHwoTY2xhc3NsYWJlbHNfc3RyaW5nc0oCb2tKAcOgAQg6CmFpLm9ubngubWwSDmJyb2tlbl9zdHJpbmdzWhwKBnNjb3JlcxISChAIARIMCgYSBHJvd3MKAggCYhMKBW5hbWVzEgoKCAgIEgQKAggCYhMKB3NldmVyYWwSCCIGCgQKAggIYhoKBmJ5TmFtZRIQIg4KDCoKCAgSBgoECAESAEIECgAQEkIOCgphaS5vbm54Lm1sEAM='
+		  base64Decoded
+]
+
+{ #category : 'models' }
 ORTTestModels class >> defaultInput [
 
 	^ 'CAo6pQEKFwoBeAoFc2NhbGUSBnNjYWxlZCIDTXVsChgKBnNjYWxlZAoGb2Zmc2V0EgF5IgNBZGQSDWRlZmF1bHRfaW5wdXQqFggCEAEiCAAAIEEAAKBBQgZvZmZzZXQqEQgBEAEiBAAAAEBCBXNjYWxlWg8KAXgSCgoICAESBAoCCAJaFAoGb2Zmc2V0EgoKCAgBEgQKAggCYg8KAXkSCgoICAESBAoCCAJCBAoAEBJCDgoKYWkub25ueC5tbBAD'
@@ -90,6 +97,13 @@ ORTTestModels class >> sequenceOfStrings [
 ORTTestModels class >> sequences [
 
 	^ 'CAo6ggEKGQoHdGVuc29ycxIEc2FtZSIISWRlbnRpdHkKIQoHdGVuc29ycxIGbGVuZ3RoIg5TZXF1ZW5jZUxlbmd0aBIJc2VxdWVuY2VzWhMKB3RlbnNvcnMSCCIGCgQKAggBYhAKBHNhbWUSCCIGCgQKAggBYhAKBmxlbmd0aBIGCgQIBxIAQgQKABASQg4KCmFpLm9ubngubWwQAw=='
+		  base64Decoded
+]
+
+{ #category : 'models' }
+ORTTestModels class >> sequencesOfTablesAndNumbers [
+
+	^ 'CAo66wEKHgoGdGFibGVzEgpzYW1lVGFibGVzIghJZGVudGl0eQogCgdudW1iZXJzEgtzYW1lTnVtYmVycyIISWRlbnRpdHkSH3NlcXVlbmNlc19vZl90YWJsZXNfYW5kX251bWJlcnNaJwoGdGFibGVzEh0iGwoZChcIARITCgYSBHJvd3MKCRIHY29sdW1uc1oVCgdudW1iZXJzEgoiCAoGCgQIARIAYisKCnNhbWVUYWJsZXMSHSIbChkKFwgBEhMKBhIEcm93cwoJEgdjb2x1bW5zYhkKC3NhbWVOdW1iZXJzEgoiCAoGCgQIARIAQgQKABASQg4KCmFpLm9ubngubWwQAw=='
 		  base64Decoded
 ]
 

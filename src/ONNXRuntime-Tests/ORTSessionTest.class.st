@@ -246,6 +246,20 @@ ORTSessionTest >> testModelWithoutMetadata [
 	self assertEmpty: metadata custom
 ]
 
+{ #category : 'tests - errors' }
+ORTSessionTest >> testNamesThatAreNotInUTF8 [
+	"A name of the same size keeps the rest of the model right. The library itself refuses an unknown operator, with its name in the message."
+
+	self
+		should: [ ORTSession onBytes: (ORTTestModels strings copyReplaceAll: 'text' asByteArray with: #[ 116 101 120 255 ]) ]
+		raise: ORTInvalidStringError
+		withExceptionDo: [ :error | self assert: error bytes equals: #[ 116 101 120 255 ] ].
+	self
+		should: [ ORTSession onBytes: (ORTTestModels arithmetic copyReplaceAll: 'Add' asByteArray with: #[ 65 100 255 ]) ]
+		raise: ORTStatusError
+		withExceptionDo: [ :error | self assert: (error runtimeMessage includesSubstring: #[ 65 100 255 ] asString) ]
+]
+
 { #category : 'tests - options' }
 ORTSessionTest >> testOptions [
 

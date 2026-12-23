@@ -126,6 +126,16 @@ def models():
         [value("same", pairs)],
     )
 
+    # Only the number of dimensions is known: two for a table, none for a number.
+    tables = helper.make_sequence_type_proto(helper.make_tensor_type_proto(FLOAT, ["rows", "columns"]))
+    numbers = helper.make_sequence_type_proto(helper.make_tensor_type_proto(FLOAT, []))
+    yield "sequencesOfTablesAndNumbers", model(
+        "sequences_of_tables_and_numbers",
+        [node("Identity", ["tables"], ["sameTables"]), node("Identity", ["numbers"], ["sameNumbers"])],
+        [value("tables", tables), value("numbers", numbers)],
+        [value("sameTables", tables), value("sameNumbers", numbers)],
+    )
+
     texts = helper.make_sequence_type_proto(helper.make_tensor_type_proto(STRING, None))
     yield "sequenceOfStrings", model(
         "sequence_of_strings",
@@ -206,6 +216,18 @@ def models():
         ],
         [tensor("scores", FLOAT, ["rows", 2])],
         [tensor("same", FLOAT, ["rows", 2]), value("byNumber", by(INT64)), value("byName", by(STRING))],
+    )
+
+    # Strings that are not in UTF-8, which nothing refuses before the run.
+    yield "brokenStrings", model(
+        "broken_strings",
+        [
+            node("Constant", [], ["names"], value=helper.make_tensor("names", STRING, [2], [b"ok", b"\xff"])),
+            node("SequenceConstruct", ["names"], ["several"]),
+            node("ZipMap", ["scores"], ["byName"], domain="ai.onnx.ml", classlabels_strings=[b"ok", b"\xc3"]),
+        ],
+        [tensor("scores", FLOAT, ["rows", 2])],
+        [tensor("names", STRING, [2]), value("several", texts), value("byName", by(STRING))],
     )
 
     # A type that the binding does not support.

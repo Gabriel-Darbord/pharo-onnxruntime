@@ -138,5 +138,6 @@ session evaluate: { 'tensors' -> #( #( 1 2 ) #( 3 'four' ) ) }.
 
 `location` answers this place, such as `'input tensors[2]'`.
 
-When the model fixes a dimension of the tensors of a sequence, the binding checks
-each tensor. ONNX Runtime does not, and neither does Python.
+When the model declares a shape for the tensors of a sequence, the binding checks
+each tensor: the number of dimensions, and each dimension that the model fixes. ONNX
+Runtime does not, and neither does Python.

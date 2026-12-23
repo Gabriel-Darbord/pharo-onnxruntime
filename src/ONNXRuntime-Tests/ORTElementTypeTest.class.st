@@ -269,11 +269,16 @@ ORTElementTypeTest >> testSmallIntegersShareAByte [
 
 { #category : 'tests' }
 ORTElementTypeTest >> testStrings [
+	"A Pharo string can hold characters that UTF-8 does not have."
 
 	{
 		1.
 		nil.
-		('a' , Character null asString) } do: [ :value | self assert: #string refuses: value ]
+		('a' , Character null asString).
+		(Character codePoint: 16rD800) asString.
+		(Character codePoint: 16rDFFF) asString.
+		(Character codePoint: 16r110000) asString } do: [ :value | self assert: #string refuses: value ].
+	#( 16rD7FF 16rE000 16r10FFFF ) do: [ :each | (ORTElementType named: #string) check: (Character codePoint: each) asString ]
 ]
 
 { #category : 'tests' }

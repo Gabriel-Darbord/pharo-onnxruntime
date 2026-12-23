@@ -254,7 +254,7 @@ ORTRuntime >> stringFrom: aBlock [
 			  address isNull
 				  ifTrue: [ nil ]
 				  ifFalse: [
-						  [ address utf8StringFromCString ] ensure: [
+						  [ ORTInvalidStringError decodeCString: address ] ensure: [
 								  self call: 'AllocatorFree' with: {
 										  allocator.
 										  address } ] ] ]

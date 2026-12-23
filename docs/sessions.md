@@ -114,6 +114,9 @@ What you do not set is left to ONNX Runtime.
 - `ORTUnsupportedTypeError`: an input or an output of a type that the binding
   cannot use, such as a sparse tensor. You can still ask for the other outputs with
   `outputs:`.
+- `ORTInvalidStringError`: the model holds or answers a string that is not in UTF-8,
+  such as a label. `bytes` answers its bytes. When it is in an output, you can still
+  ask for the other ones with `outputs:`.
 - `ORTStatusError`: ONNX Runtime refused the model or failed to run it. The error
   has the `function` that failed, a `code`, a `codeName` such as
   `ORT_INVALID_ARGUMENT`, and the `runtimeMessage`.

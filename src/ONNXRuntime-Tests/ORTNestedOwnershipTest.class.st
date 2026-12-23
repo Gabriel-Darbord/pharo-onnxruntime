@@ -301,6 +301,20 @@ ORTNestedOwnershipTest >> testSequenceFromOneModelToTheNext [
 	self assert: (ledger calls occurrencesOf: 'GetValue') equals: 0
 ]
 
+{ #category : 'tests - ownership' }
+ORTNestedOwnershipTest >> testStringsThatAreNotInUTF8 [
+	"The conversion fails after the native calls went well, in a part of a value."
+
+	#( 'names' 'several' 'byName' ) do: [ :name |
+			self assertBalanced: (ORTLedgerTable watch: [
+						 self
+							 should: [
+									 ORTSession
+										 onBytes: ORTTestModels brokenStrings
+										 do: [ :session | session evaluate: { ('scores' -> #( #( 1 2 ) )) } outputs: { name } ] ]
+							 raise: ORTInvalidStringError ]) ]
+]
+
 { #category : 'private' }
 ORTNestedOwnershipTest >> use: anObject [
 	"A session has inputs, a value has a Pharo value."

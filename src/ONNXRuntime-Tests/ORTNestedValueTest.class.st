@@ -342,6 +342,34 @@ ORTNestedValueTest >> testMembersOfDifferentKinds [
 		map } do: [ :each | each close ]
 ]
 
+{ #category : 'tests - errors' }
+ORTNestedValueTest >> testNumberOfDimensionsOfEachTensor [
+	"A named dimension may be of any size, but it is there."
+
+	ORTSession onBytes: ORTTestModels sequencesOfTablesAndNumbers do: [ :session |
+			self assert: (session inputs collect: [ :each | each valueType itemType shape ]) equals: #( #( 'rows' 'columns' )
+			   #(  ) ).
+			self
+				assert: (session evaluate: {
+							 ('tables' -> #( #( #( 1 2 ) ) #( #( 3 ) #( 4 ) ) )).
+							 ('numbers' -> #( 5 6 )) }) asDictionary
+				equals: {
+						('sameTables' -> #( #( #( 1.0 2.0 ) ) #( #( 3.0 ) #( 4.0 ) ) )).
+						('sameNumbers' -> #( 5.0 6.0 )) } asDictionary.
+			self
+				should: [
+						session evaluate: {
+								('tables' -> #( #( #( 1 2 ) ) #( 1 2 ) )).
+								('numbers' -> #( 5 )) } ]
+				refuseWith: 'input tables[2]: It must have the shape #(''rows'' ''columns''), not #(2)'.
+			self
+				should: [
+						session evaluate: {
+								('tables' -> #( #( #( 1 2 ) ) )).
+								('numbers' -> #( #( 1 2 ) )) } ]
+				refuseWith: 'input numbers[1]: It must have the shape #(), not #(2)' ]
+]
+
 { #category : 'tests - optional values' }
 ORTNestedValueTest >> testOmittedIsNotAbsent [
 
@@ -441,6 +469,25 @@ ORTNestedValueTest >> testSelectedOutputs [
 			self assert: (session evaluate: input outputs: #( 'maps' 'dense' )) keys asArray equals: #( 'maps' 'dense' ) ]
 ]
 
+{ #category : 'tests - maps' }
+ORTNestedValueTest >> testSequenceOfOtherMaps [
+	"The library has no such sequence. The binding says it before the call."
+
+	#( #string #int64 ) do: [ :key |
+			self assert: (ORTSequenceType of: (ORTMapType from: key to: #float)) isSupported.
+			#( #string #int64 #double ) do: [ :value |
+					ORTMap
+						from: Dictionary new
+						keyType: key
+						valueType: value
+						do: [ :map |
+								self
+									should: [ ORTSequence withAll: { map } ]
+									raise: ORTUnsupportedTypeError
+									whoseDescriptionIncludes: map valueType description
+									description: 'It names the type' ] ] ]
+]
+
 { #category : 'tests - sequences' }
 ORTNestedValueTest >> testStrings [
 
@@ -448,6 +495,23 @@ ORTNestedValueTest >> testStrings [
 		assert:
 		((self evaluate: ORTTestModels sequenceOfStrings with: { ('texts' -> #( #( 'a' '' ) #( #( 'été' '冬' ) ) )) }) at: 'same')
 		equals: #( #( 'a' '' ) #( #( 'été' '冬' ) ) )
+]
+
+{ #category : 'tests - errors' }
+ORTNestedValueTest >> testStringsThatAreNotInUTF8 [
+	"The model holds them, and nothing refuses them before the run. The error says where they are."
+
+	{
+		('names' -> 'output names: The string 2 is not in UTF-8: #[255].').
+		('several' -> 'output several[1]: The string 2 is not in UTF-8: #[255].').
+		('byName' -> 'output byName[1]: The string 2 is not in UTF-8: #[195].') } do: [ :each |
+			self
+				should: [
+						ORTSession
+							onBytes: ORTTestModels brokenStrings
+							do: [ :session | session evaluate: { ('scores' -> #( #( 1 2 ) )) } outputs: { each key } ] ]
+				raise: ORTInvalidStringError
+				withExceptionDo: [ :error | self assert: error messageText equals: each value ] ]
 ]
 
 { #category : 'tests - sequences' }

@@ -139,7 +139,8 @@ ORTTypeReader >> shapeOf: aTensorInfo [
 				  size := sizes int64AtOffset: index - 1 << 3.
 				  size >= 0
 					  ifTrue: [ size ]
-					  ifFalse: [ (names pointerAt: index - 1 * ExternalAddress wordSize + 1) utf8StringFromCString ifEmpty: [ nil ] ] ]
+					  ifFalse: [
+					  (ORTInvalidStringError decodeCString: (names pointerAt: index - 1 * ExternalAddress wordSize + 1)) ifEmpty: [ nil ] ] ]
 		  as: Array
 ]
 

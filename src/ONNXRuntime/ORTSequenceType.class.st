@@ -31,10 +31,10 @@ ORTSequenceType class >> of: aValueType [
 
 { #category : 'checking' }
 ORTSequenceType >> check: anORTValue [
-	"The library does not look at the shape of each tensor. I do, when a dimension is fixed."
+	"The library does not look at the shape of each tensor. I do, when the model declares one: the number of dimensions, and each dimension that is fixed."
 
 	super check: anORTValue.
-	(itemType shape isNil or: [ itemType shape noneSatisfy: [ :each | each isInteger ] ]) ifTrue: [ ^ self ].
+	itemType shape ifNil: [ ^ self ].
 	anORTValue itemShapes withIndexDo: [ :shape :index |
 		ORTError atItem: index during: [ itemType checkType: (ORTTensorType code: itemType code shape: shape) ] ]
 ]
@@ -60,9 +60,10 @@ ORTSequenceType >> isSequence [
 
 { #category : 'testing' }
 ORTSequenceType >> isSupported [
-	"The library makes no sequence of sequences."
+	"The library makes no sequence of sequences. The values of the maps of a sequence are float numbers."
 
-	^ (itemType isTensor or: [ itemType isMap ]) and: [ itemType isSupported ]
+	itemType isSupported ifFalse: [ ^ false ].
+	^ itemType isTensor or: [ itemType isMap and: [ itemType itemType type = #float ] ]
 ]
 
 { #category : 'accessing' }
