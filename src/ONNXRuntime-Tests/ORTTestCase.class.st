@@ -29,6 +29,40 @@ ORTTestCase >> isOnContinuousIntegration [
 ]
 
 { #category : 'running' }
+ORTTestCase >> linesOf: aProgram arguments: arguments [
+	"What a C program prints, compiled with the header of the release. The test is skipped when there is no C compiler."
+
+	| headers directory source output |
+	headers := self needHeaders.
+	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
+	directory := FileLocator temp asFileReference / UUID new asString.
+	directory createDirectory.
+	^ [
+		  source := directory / 'program.c'.
+		  output := directory / 'output.txt'.
+		  source writeStreamDo: [ :stream | stream nextPutAll: (aProgram withLineEndings: String lf) ].
+		  self
+			  assert: (LibC runCommand: ('cc -I ''{1}'' -o ''{2}/program'' ''{3}'' -ldl && ''{2}/program'' {4} > ''{5}''' format: {
+							    headers fullName.
+							    directory fullName.
+							    source fullName.
+							    (' ' join: (arguments collect: [ :each | '''{1}''' format: { each } ])).
+							    output fullName }))
+			  equals: 0.
+		  output contents lines ] ensure: [ directory ensureDeleteAll ]
+]
+
+{ #category : 'running' }
+ORTTestCase >> needHeaders [
+	"The directory of the C headers, which the archives of the releases hold beside the directory of the library."
+
+	| directory |
+	directory := self needLibrary library file parent parent / 'include'.
+	(directory / 'onnxruntime_c_api.h') exists ifFalse: [ self skipFor: 'There are no C headers in ' , directory fullName ].
+	^ directory
+]
+
+{ #category : 'running' }
 ORTTestCase >> needLibrary [
 	"Answer the runtime, or skip the test when no library is found. The environment variable ONNXRUNTIME_DOWNLOAD asks to download it instead."
 

@@ -463,3 +463,15 @@ ORTNestedValueTest >> testTensorsOfDifferentShapes [
 			self assert: sequence itemShapes equals: #( #( 2 ) #( 2 ) ).
 			self assert: sequence printString equals: 'an ORTSequence(seq(tensor(int64)) 2)' ]
 ]
+
+{ #category : 'tests' }
+ORTNestedValueTest >> testTheApiItselfRefusesToMakeAnEmptySequence [
+	"When this fails with a new release, #evaluate: can take an empty sequence, and ORTEmptySequenceError can go."
+
+	| lines |
+	lines := self
+		         linesOf: (self needRepositoryFile: 'scripts/empty_sequence.c') contents
+		         arguments: { self needLibrary library file fullName }.
+	self assertCollection: lines includesAll: #( 'CreateValue with 0 members: 1 Number of values should be at least 1.'
+		   'CreateValue with 1 member: 0 OK' )
+]

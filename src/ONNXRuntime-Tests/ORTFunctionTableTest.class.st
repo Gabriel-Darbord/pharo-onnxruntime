@@ -20,38 +20,6 @@ ORTFunctionTableTest >> addPositionsOf: entries in: aStructure to: aCollection [
 ]
 
 { #category : 'private' }
-ORTFunctionTableTest >> linesOf: aProgram compiledWith: includes [
-	"What the program prints. The test is skipped when there is no C compiler."
-
-	| directory source output |
-	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
-	directory := FileLocator temp asFileReference / UUID new asString.
-	directory createDirectory.
-	^ [
-		  source := directory / 'positions.c'.
-		  output := directory / 'positions.txt'.
-		  source writeStreamDo: [ :stream | stream nextPutAll: (aProgram withLineEndings: String lf) ].
-		  self
-			  assert: (LibC runCommand: ('cc -I ''{1}'' -o ''{2}/positions'' ''{3}'' && ''{2}/positions'' > ''{4}''' format: {
-							    includes fullName.
-							    directory fullName.
-							    source fullName.
-							    output fullName }))
-			  equals: 0.
-		  output contents lines ] ensure: [ directory ensureDeleteAll ]
-]
-
-{ #category : 'private' }
-ORTFunctionTableTest >> needHeaders [
-	"The directory of the C headers, which the archives of the releases hold beside the directory of the library."
-
-	| directory |
-	directory := self needLibrary library file parent parent / 'include'.
-	(directory / 'onnxruntime_c_api.h') exists ifFalse: [ self skipFor: 'There are no C headers in ' , directory fullName ].
-	^ directory
-]
-
-{ #category : 'private' }
 ORTFunctionTableTest >> programFor: lines [
 	"A C program that prints the lines, with the numbers that its compiler finds."
 
@@ -105,8 +73,7 @@ ORTFunctionTableTest >> testHeaderIsTheOneOfTheDeclarations [
 { #category : 'tests' }
 ORTFunctionTableTest >> testPositionsAndEnumerationsAreThoseOfTheCompiler [
 
-	| directory expected |
-	directory := self needHeaders.
+	| expected |
 	expected := OrderedCollection new.
 	self addPositionsOf: ORTApiEntry api in: 'OrtApi' to: expected.
 	self addPositionsOf: ORTApiEntry base in: 'OrtApiBase' to: expected.
@@ -117,7 +84,7 @@ ORTFunctionTableTest >> testPositionsAndEnumerationsAreThoseOfTheCompiler [
 								 constant.
 								 value }) ] ].
 	expected add: 'version is ' , ORTApiDeclarations apiVersion asString.
-	self assertCollection: (self linesOf: (self programFor: expected) compiledWith: directory) hasSameElements: expected
+	self assertCollection: (self linesOf: (self programFor: expected) arguments: #(  )) hasSameElements: expected
 ]
 
 { #category : 'tests' }

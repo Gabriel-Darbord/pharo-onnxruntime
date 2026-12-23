@@ -1,15 +1,18 @@
 "
-I am one operator test case of ONNX, as scripts/operator_cases.py writes it: a model, its inputs, and what the official Python binding gave for them. I run the model from Pharo and say how the result differs from the one of Python.
+I am one operator test case of ONNX, as scripts/operator_cases.py writes it: a model, its inputs, and what the official Python binding gave for them. I run the model from Pharo and say how the result differs from the one of Python. A sequence, a map and an optional value are compared down to each tensor that they hold.
 
 Example:
 
 	(ORTOperatorCase in: 'cases/test_add' asFileReference) check differences ""nothing: Pharo gives the same""
+
+The C API cannot make every input that Python can. Then I say which one, and run the model with the same value made in another way.
 
 Instance variables:
 - directory: where my files are
 - description: the content of case.json
 - content: the content of tensors.bin, the elements of my tensors
 - differences: strings, filled by #check
+- limitation: what the C API cannot make, filled by #check, or nil
 "
 Class {
 	#name : 'ORTOperatorCase',
@@ -18,7 +21,8 @@ Class {
 		'directory',
 		'description',
 		'content',
-		'differences'
+		'differences',
+		'limitation'
 	],
 	#category : 'ONNXRuntime-Tests-Operators',
 	#package : 'ONNXRuntime-Tests',
@@ -45,11 +49,7 @@ ORTOperatorCase >> bytesOf: aDictionary [
 ORTOperatorCase >> check [
 	"Run the model as Python did."
 
-	[
-		(ORTSession onBytes: self model options: self options) closeAfter: [ :session |
-				self isDense
-					ifTrue: [ self checkRunOf: session ]
-					ifFalse: [ self checkRefusalOf: session ] ] ]
+	[ (ORTSession onBytes: self model options: self options) closeAfter: [ :session | self checkRunOf: session ] ]
 		on: ORTStatusError
 		do: [ :error | self checkError: error ]
 ]
@@ -72,7 +72,55 @@ ORTOperatorCase >> checkError: anError [
 ]
 
 { #category : 'checking' }
-ORTOperatorCase >> checkOutput: aTensor from: aDictionary [
+ORTOperatorCase >> checkMap: aMap from: aDictionary [
+	"The same keys, and the same bytes for the value of each one. Python and I read the entries in the order of the library."
+
+	self compare: aMap keys with: (self elementsOf: (aDictionary at: 'keys')) as: 'keys of ' , (aDictionary at: 'name').
+	ORTTensor
+		fromArray: aMap values
+		shape: { aMap values size }
+		type: aMap valueType itemType type
+		do: [ :values | self checkTensor: values from: (aDictionary at: 'values') ]
+]
+
+{ #category : 'checking' }
+ORTOperatorCase >> checkOutputs: aDictionary [
+	"The names too: an output that is not there is a difference."
+
+	| outputs |
+	outputs := (description at: 'python') at: 'outputs' ifAbsent: [ ^ self ].
+	self compare: aDictionary keys asArray with: (outputs collect: [ :each | each at: 'name' ] as: Array) as: 'names of the outputs'.
+	outputs do: [ :each | aDictionary at: (each at: 'name') ifPresent: [ :value | self checkValue: value from: each ] ]
+]
+
+{ #category : 'checking' }
+ORTOperatorCase >> checkRunOf: aSession [
+
+	| inputs results |
+	inputs := OrderedDictionary new.
+	results := [
+		           (description at: 'inputs') do: [ :each |
+				           inputs at: (each at: 'name') put: (self valueFrom: each for: aSession).
+				           self checkValue: (inputs at: (each at: 'name')) from: each ].
+		           aSession run: inputs outputs: ((description at: 'expected') collect: [ :each | each at: 'name' ]) ] ensure: [
+		           inputs do: [ :each | each close ] ].
+	self pythonError ifNotNil: [ :error | self differ: 'only Python fails: ' , (error at: 'message') ].
+	[ self checkOutputs: results ] ensure: [ results do: [ :each | each close ] ]
+]
+
+{ #category : 'checking' }
+ORTOperatorCase >> checkSequence: aSequence from: aDictionary [
+	"The same number of values, and the same value at each place."
+
+	| items |
+	items := aDictionary at: 'sequence'.
+	self compare: aSequence size with: items size as: 'size of ' , (aDictionary at: 'name').
+	1 to: (aSequence size min: items size) do: [ :index |
+	(aSequence at: index) closeAfter: [ :value | self checkValue: value from: (items at: index) ] ]
+]
+
+{ #category : 'checking' }
+ORTOperatorCase >> checkTensor: aTensor from: aDictionary [
 	"The same type, the same shape and the same bytes as in Python."
 
 	| name |
@@ -80,36 +128,25 @@ ORTOperatorCase >> checkOutput: aTensor from: aDictionary [
 	self compare: aTensor type asString with: (aDictionary at: 'type') as: 'type of ' , name.
 	self compare: aTensor shape with: (aDictionary at: 'shape') asArray as: 'shape of ' , name.
 	aTensor type = #string
-		ifTrue: [ self compare: aTensor values with: (aDictionary at: 'strings') asArray as: 'strings of ' , name ]
+		ifTrue: [ self compare: aTensor values with: (aDictionary at: 'strings' ifAbsent: [ #(  ) ]) asArray as: 'strings of ' , name ]
 		ifFalse: [ self compare: aTensor bytes with: (self bytesOf: aDictionary) as: 'bytes of ' , name ].
 	self checkValuesOf: aTensor from: aDictionary
 ]
 
 { #category : 'checking' }
-ORTOperatorCase >> checkRefusalOf: aSession [
-	"A value that is no dense tensor: Pharo says so, with its type."
+ORTOperatorCase >> checkValue: anORTValue from: aDictionary [
+	"The same value as in Python: of the same kind, then the same in all that it holds."
 
-	| type |
-	type := self reason copyAfterLast: Character space.
-	[
-		aSession inputs , aSession outputs do: [ :each | each elementType ].
-		self differ: 'no error for ' , type ]
-		on: ORTUnsupportedTypeError
-		do: [ :error | (error messageText includesSubstring: type) ifFalse: [ self differ: 'the error does not name ' , type ] ]
-]
-
-{ #category : 'checking' }
-ORTOperatorCase >> checkRunOf: aSession [
-
-	| inputs results |
-	inputs := (description at: 'inputs') collect: [ :each | (each at: 'name') -> (self tensorFrom: each) ].
-	inputs with: (description at: 'inputs') do: [ :input :each | self checkValuesOf: input value from: each ].
-	results := [ aSession run: inputs outputs: ((description at: 'expected') collect: [ :each | each at: 'name' ]) ] ensure: [
-		           inputs do: [ :each | each value close ] ].
-	self pythonError ifNotNil: [ :error | self differ: 'only Python fails: ' , (error at: 'message') ].
-	((description at: 'python') at: 'outputs' ifAbsent: [ #(  ) ]) do: [ :each |
-		self checkOutput: (results at: (each at: 'name')) from: each ].
-	results do: [ :each | each close ]
+	| kind |
+	kind := self kindOf: aDictionary.
+	kind = (self kindOfValue: anORTValue) ifFalse: [
+		^ self compare: (self kindOfValue: anORTValue) with: kind as: 'kind of ' , (aDictionary at: 'name') ].
+	kind = 'absent' ifTrue: [ ^ self ].
+	kind = 'shape' ifTrue: [ ^ self checkTensor: anORTValue from: aDictionary ].
+	self compare: anORTValue valueType description with: (aDictionary at: 'type') as: 'type of ' , (aDictionary at: 'name').
+	kind = 'sequence'
+		ifTrue: [ self checkSequence: anORTValue from: aDictionary ]
+		ifFalse: [ self checkMap: anORTValue from: aDictionary ]
 ]
 
 { #category : 'checking' }
@@ -159,6 +196,13 @@ ORTOperatorCase >> directory: aDirectory [
 	content := directory / 'tensors.bin' binaryReadStreamDo: [ :stream | stream upToEnd ]
 ]
 
+{ #category : 'private' }
+ORTOperatorCase >> elementsOf: aDictionary [
+	"The elements of a tensor of the file, as Pharo objects."
+
+	^ (self tensorFrom: aDictionary) closeAfter: [ :tensor | tensor values ]
+]
+
 { #category : 'initialization' }
 ORTOperatorCase >> initialize [
 
@@ -168,15 +212,43 @@ ORTOperatorCase >> initialize [
 
 { #category : 'testing' }
 ORTOperatorCase >> isAsExpected [
-	"Whether the model runs and gives what ONNX expects."
+	"Whether the model runs with the inputs of ONNX and gives what ONNX expects."
 
-	^ self isDense and: [ self pythonError isNil and: [ self unexpected isEmpty ] ]
+	^ limitation isNil and: [ self pythonError isNil and: [ self unexpected isEmpty ] ]
 ]
 
 { #category : 'testing' }
 ORTOperatorCase >> isDense [
+	"Whether all my values are dense tensors."
 
-	^ self reason isNil
+	^ self nested isNil
+]
+
+{ #category : 'private' }
+ORTOperatorCase >> kindOf: aDictionary [
+	"The key that only this kind of value has in the file."
+
+	^ #( 'absent' 'sequence' 'keys' 'shape' ) detect: [ :each | aDictionary includesKey: each ]
+]
+
+{ #category : 'private' }
+ORTOperatorCase >> kindOfValue: anORTValue [
+	"The same for a native value."
+
+	| type |
+	anORTValue isAbsent ifTrue: [ ^ 'absent' ].
+	type := anORTValue valueType.
+	type isSequence ifTrue: [ ^ 'sequence' ].
+	^ type isMap
+		  ifTrue: [ 'keys' ]
+		  ifFalse: [ 'shape' ]
+]
+
+{ #category : 'accessing' }
+ORTOperatorCase >> limitation [
+	"Which of my inputs the C API cannot make, or nil."
+
+	^ limitation
 ]
 
 { #category : 'accessing' }
@@ -192,6 +264,13 @@ ORTOperatorCase >> name [
 ]
 
 { #category : 'accessing' }
+ORTOperatorCase >> nested [
+	"The first value of the model that is no dense tensor, with its type, or nil."
+
+	^ description at: 'nested' ifAbsent: [ nil ]
+]
+
+{ #category : 'accessing' }
 ORTOperatorCase >> options [
 
 	| options |
@@ -204,17 +283,48 @@ ORTOperatorCase >> options [
 ]
 
 { #category : 'accessing' }
+ORTOperatorCase >> outcome [
+	"What became of me, in a few words."
+
+	differences ifNotEmpty: [ ^ 'Pharo and Python differ' ].
+	self pythonError ifNotNil: [ :error |
+			^ 'refused in both, step {1}, code {2}' format: {
+					  (error at: 'step').
+					  (error at: 'code') } ].
+	limitation ifNotNil: [ ^ 'the C API cannot make an input, see above' ].
+	^ self unexpected
+		  ifEmpty: [ 'the same as Python, and what ONNX expects' ]
+		  ifNotEmpty: [ 'the same as Python, but not what ONNX expects' ]
+]
+
+{ #category : 'accessing' }
 ORTOperatorCase >> pythonError [
 	"A dictionary with the step, the code and the message, or nil when Python ran the model."
 
 	^ (description at: 'python') at: 'error' ifAbsent: [ nil ]
 ]
 
-{ #category : 'accessing' }
-ORTOperatorCase >> reason [
-	"Why my outputs are not compared, or nil."
+{ #category : 'private' }
+ORTOperatorCase >> sequenceFrom: aDictionary for: aSession [
+	"The C API makes no empty sequence. I check that it is so, and take one that a model makes."
 
-	^ description at: 'notDense' ifAbsent: [ nil ]
+	| items type |
+	(aDictionary at: 'sequence') ifEmpty: [
+			type := (aSession inputs detect: [ :each | each name = (aDictionary at: 'name') ]) valueType.
+			type isOptional ifTrue: [ type := type itemType ].
+			[
+				type valueFrom: #(  ) in: ORTRuntime current.
+				^ self differ: 'an empty sequence was made' ]
+				on: ORTEmptySequenceError
+				do: [ :error |
+						limitation := 'the input {1} is an empty {2}' format: {
+								              (aDictionary at: 'name').
+								              type description } ].
+			^ ORTSequence emptyOf: type itemType type ].
+	items := OrderedCollection new.
+	^ [
+		  (aDictionary at: 'sequence') do: [ :each | items add: (self valueFrom: each for: aSession) ].
+		  ORTSequence withAll: items ] ensure: [ items do: [ :each | each close ] ]
 ]
 
 { #category : 'private' }
@@ -233,4 +343,21 @@ ORTOperatorCase >> unexpected [
 	"How the outputs of Python differ from the ones that ONNX expects, by its own tolerances."
 
 	^ description at: 'unexpected' ifAbsent: [ #(  ) ]
+]
+
+{ #category : 'private' }
+ORTOperatorCase >> valueFrom: aDictionary for: aSession [
+	"The native value that the file describes."
+
+	| kind |
+	kind := self kindOf: aDictionary.
+	kind = 'shape' ifTrue: [ ^ self tensorFrom: aDictionary ].
+	kind = 'sequence' ifTrue: [ ^ self sequenceFrom: aDictionary for: aSession ].
+	kind = 'absent' ifTrue: [
+		^ ORTAbsentValue of: (aSession inputs detect: [ :each | each name = (aDictionary at: 'name') ]) valueType ].
+	^ ORTMap
+		  from:
+		  (Dictionary newFromKeys: (self elementsOf: (aDictionary at: 'keys')) andValues: (self elementsOf: (aDictionary at: 'values')))
+		  keyType: ((aDictionary at: 'keys') at: 'type') asSymbol
+		  valueType: ((aDictionary at: 'values') at: 'type') asSymbol
 ]
