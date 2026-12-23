@@ -53,6 +53,14 @@ It answers a dictionary with the outputs of the model. `label` is
 `#( 'setosa' 'virginica' )`, and `probabilities` holds the probability of each
 species for each flower.
 
+A classifier that scikit-learn trained and `skl2onnx` converted without any option
+gives the name of each probability. This works too:
+
+```smalltalk
+(ORTIris probabilitiesOf: #( #( 5.1 3.5 1.4 0.2 ) )) first at: 'setosa'.
+	"0.978097140789032"
+```
+
 With a model of your own, use `ORTSession onFile: 'model.onnx' do: [ … ]`. A
 session says what its model needs and what it answers:
 
@@ -66,8 +74,8 @@ ORTSession onBytes: ORTIris model do: [ :session |
 
 - It runs models on the CPU. There is no GPU, no training, no tokenizer and no
   custom operator.
-- Inputs and outputs are dense tensors. A sequence, a map or an optional value
-  signals an error that names its type.
+- Inputs and outputs are dense tensors, sequences, maps and optional values. A
+  sparse tensor signals an error that names its type.
 - A run blocks the whole image until it ends.
 
 [Limits](docs/limits.md) gives the details.
@@ -83,6 +91,8 @@ It also imports ONNX files, for the kinds of layers that it implements.
 - [Sessions](docs/sessions.md): open a model, read what it declares, run it, and
   its options. With an example that uses DataFrame.
 - [Tensors](docs/tensors.md): from and to arrays, and every element type.
+- [Sequences, maps and optional values](docs/sequences-and-maps.md): the
+  probabilities of a classifier by name, and what is absent, empty or left out.
 - [Ownership](docs/ownership.md): what to close, and what happens when the image
   starts again.
 - [Limits](docs/limits.md): what is not covered.

@@ -36,6 +36,9 @@ A dimension is an integer when the model fixes it, a string when the model only
 names it, and `nil` when the model says nothing. The shape is `nil` when the
 model declares none.
 
+These messages are for tensors. For the other types, `info valueType` says what is
+inside: see [Sequences, maps and optional values](sequences-and-maps.md).
+
 A model can give a default value to an input. Such an input is not in `inputs`, but
 in `inputsWithDefault`. A run can give it another value, or leave it out:
 
@@ -59,14 +62,16 @@ session evaluate: { 'x' -> #( #( 1 2 ) #( 3 4 ) ) }.
 session evaluate: { 'x' -> #( #( 1 2 ) #( 3 4 ) ) } outputs: #( 'y' ).
 ```
 
-The model says the type of each input. With `outputs:`, you get only the outputs
-that you name, in that order, and the model computes only what they need.
+The model says the type of each input. A sequence is an array, a map is a
+dictionary, and `nil` is an optional value that is absent. With `outputs:`, you
+get only the outputs that you name, in that order, and the model computes only
+what they need.
 
-## Run it with tensors
+## Run it with native values
 
-`run:` and `run:outputs:` take tensors and answer tensors. Use them to run a
-model many times on the same input, or to read only a part of the results. You
-close the tensors that you made and the ones that you got:
+`run:` and `run:outputs:` take tensors and answer tensors, in the memory of ONNX
+Runtime. Use them to run a model many times on the same input, or to read only a
+part of the results. You close the tensors that you made and the ones that you got:
 
 ```smalltalk
 input := ORTTensor from: #( #( 1 2 ) #( 3 4 ) ) type: #float.
@@ -76,7 +81,8 @@ results do: [ :each | each close ].
 input close.
 ```
 
-[Tensors](tensors.md) says how to make them.
+[Tensors](tensors.md) says how to make them. A sequence or a map has a
+[native object](sequences-and-maps.md#run-it-with-native-values) too.
 
 ## Options
 
@@ -100,17 +106,22 @@ What you do not set is left to ONNX Runtime.
 
 ## Errors
 
-- `ORTInvalidTensorError`: a name that the model does not have, an input that is
-  missing, a value that is not a tensor or that its type cannot hold. Nothing was
-  run.
-- `ORTUnsupportedTypeError`: an input or an output that is not a dense tensor.
-  You can still ask for the other outputs with `outputs:`.
+- `ORTInvalidValueError`: a name that the model does not have, an input that is
+  missing, a value of another type than the model declares. Nothing was run. It has
+  two subclasses: `ORTInvalidTensorError`, for an array with the wrong shape or an
+  element that its type cannot hold, and `ORTEmptySequenceError`, for an
+  [empty sequence](limits.md#an-empty-sequence-as-an-input).
+- `ORTUnsupportedTypeError`: an input or an output of a type that the binding
+  cannot use, such as a sparse tensor. You can still ask for the other outputs with
+  `outputs:`.
 - `ORTStatusError`: ONNX Runtime refused the model or failed to run it. The error
   has the `function` that failed, a `code`, a `codeName` such as
   `ORT_INVALID_ARGUMENT`, and the `runtimeMessage`.
 - `ORTClosedError`: see [Ownership](ownership.md).
 
-They are all subclasses of `ORTError`.
+They are all subclasses of `ORTError`. The message starts with the input or the
+output where the problem is, and `location` answers it, such as
+`'input images[2]'`. It is `nil` when there is no such place.
 
 ## With DataFrame
 

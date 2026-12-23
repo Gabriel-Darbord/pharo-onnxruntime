@@ -4,13 +4,54 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 
 | Cases | Number |
 | --- | --- |
-| All | 1884 |
-| Only dense tensors, so compared with Python | 1855 |
+| All, each one compared with Python | 1884 |
+| Only dense tensors | 1855 |
 | ... that give what ONNX expects | 1696 |
 | ... that give something else than ONNX expects | 47 |
 | ... that the runtime refuses | 112 |
-| Other values, so not compared | 29 |
+| ... with an input that the C API cannot make | 0 |
+| Sequences and optional values | 29 |
+| ... that give what ONNX expects | 22 |
+| ... that give something else than ONNX expects | 0 |
+| ... that the runtime refuses | 6 |
+| ... with an input that the C API cannot make | 1 |
 | **Pharo and Python differ** | 0 |
+
+## The C API cannot make an input
+
+- `test_loop13_seq`: the input seq_empty is an empty seq(tensor(float)). With an empty sequence that a model makes, the output is the same as in Python.
+
+## Sequences and optional values
+
+- `test_identity_sequence`: x is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_identity_opt`: opt_in is optional(seq(tensor(float))): the same as Python, and what ONNX expects
+- `test_if_seq`: res is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_if_opt`: sequence is optional(seq(tensor(float))): the same as Python, and what ONNX expects
+- `test_loop13_seq`: seq_empty is seq(tensor(float)): the C API cannot make an input, see above
+- `test_loop16_seq_none`: opt_seq is optional(seq(tensor(float))): the same as Python, and what ONNX expects
+- `test_optional_get_element_optional_tensor`: optional_input is optional(tensor(float)): refused in both, step open, code 9
+- `test_optional_get_element_optional_sequence`: optional_input is optional(seq(tensor(int32))): refused in both, step open, code 9
+- `test_optional_get_element_sequence`: optional_input is seq(tensor(int32)): refused in both, step open, code 9
+- `test_optional_has_element_tensor_input`: optional_input is optional(tensor(float)): refused in both, step open, code 9
+- `test_optional_has_element_optional_input`: optional_input is optional(tensor(float)): refused in both, step open, code 9
+- `test_optional_has_element_empty_optional_input`: optional_input is optional(tensor(int32)): refused in both, step open, code 9
+- `test_sequence_map_identity_1_sequence`: x is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_identity_1_sequence_expanded`: x is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_identity_2_sequences`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_identity_2_sequences_expanded`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_identity_1_sequence_1_tensor`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_identity_1_sequence_1_tensor_expanded`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_add_2_sequences`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_add_2_sequences_expanded`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_add_1_sequence_1_tensor`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_add_1_sequence_1_tensor_expanded`: x0 is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_extract_shapes`: in_seq is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_map_extract_shapes_expanded`: in_seq is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_sequence_insert_at_back`: sequence is seq(tensor(int64)): the same as Python, and what ONNX expects
+- `test_sequence_insert_at_front`: sequence is seq(tensor(int64)): the same as Python, and what ONNX expects
+- `test_split_to_sequence_1`: seq is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_split_to_sequence_2`: seq is seq(tensor(float)): the same as Python, and what ONNX expects
+- `test_split_to_sequence_nokeepdims`: seq is seq(tensor(float)): the same as Python, and what ONNX expects
 
 ## The runtime gives something else than ONNX expects
 
@@ -144,9 +185,15 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 - `test_nesterov_momentum`: Fatal error: ai.onnx.preview.training:Momentum(-1) is not a registered function/op
 - `test_momentum_multiple`: Fatal error: ai.onnx.preview.training:Momentum(-1) is not a registered function/op
 - `test_onehot_with_bfloat16_values`: Could not find an implementation for OneHot(28) node with name ''
+- `test_optional_get_element_optional_tensor`: Could not find an implementation for OptionalGetElement(28) node with name ''
 - `test_optional_get_element_tensor`: Could not find an implementation for OptionalGetElement(28) node with name ''
+- `test_optional_get_element_optional_sequence`: Could not find an implementation for OptionalGetElement(28) node with name ''
+- `test_optional_get_element_sequence`: Could not find an implementation for OptionalGetElement(28) node with name ''
+- `test_optional_has_element_tensor_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
+- `test_optional_has_element_optional_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
 - `test_optional_has_element_empty_no_input_name_tensor_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
 - `test_optional_has_element_empty_no_input_tensor_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
+- `test_optional_has_element_empty_optional_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
 - `test_optional_has_element_empty_no_input_name_optional_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
 - `test_optional_has_element_empty_no_input_optional_input`: Could not find an implementation for OptionalHasElement(28) node with name ''
 - `test_pow_types_float32_uint64`: Could not find an implementation for Pow(15) node with name ''
@@ -176,35 +223,3 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 - `test_swiglu_float16`: Failed to find kernel for Swish(24) (node:'' ep:'CPUExecutionProvider'). Kernel not found
 - `test_swiglu_float16_expanded`: Failed to find kernel for Swish(24) (node:'' ep:'CPUExecutionProvider'). Kernel not found
 - `test_top_k_uint64`: Could not find an implementation for TopK(24) node with name ''
-
-## Not compared: a value is no dense tensor
-
-- `test_identity_sequence`: x is seq(tensor(float))
-- `test_identity_opt`: opt_in is optional(seq(tensor(float)))
-- `test_if_seq`: res is seq(tensor(float))
-- `test_if_opt`: sequence is optional(seq(tensor(float)))
-- `test_loop13_seq`: seq_empty is seq(tensor(float))
-- `test_loop16_seq_none`: opt_seq is optional(seq(tensor(float)))
-- `test_optional_get_element_optional_tensor`: optional_input is optional(tensor(float))
-- `test_optional_get_element_optional_sequence`: optional_input is optional(seq(tensor(int32)))
-- `test_optional_get_element_sequence`: optional_input is seq(tensor(int32))
-- `test_optional_has_element_tensor_input`: optional_input is optional(tensor(float))
-- `test_optional_has_element_optional_input`: optional_input is optional(tensor(float))
-- `test_optional_has_element_empty_optional_input`: optional_input is optional(tensor(int32))
-- `test_sequence_map_identity_1_sequence`: x is seq(tensor(float))
-- `test_sequence_map_identity_1_sequence_expanded`: x is seq(tensor(float))
-- `test_sequence_map_identity_2_sequences`: x0 is seq(tensor(float))
-- `test_sequence_map_identity_2_sequences_expanded`: x0 is seq(tensor(float))
-- `test_sequence_map_identity_1_sequence_1_tensor`: x0 is seq(tensor(float))
-- `test_sequence_map_identity_1_sequence_1_tensor_expanded`: x0 is seq(tensor(float))
-- `test_sequence_map_add_2_sequences`: x0 is seq(tensor(float))
-- `test_sequence_map_add_2_sequences_expanded`: x0 is seq(tensor(float))
-- `test_sequence_map_add_1_sequence_1_tensor`: x0 is seq(tensor(float))
-- `test_sequence_map_add_1_sequence_1_tensor_expanded`: x0 is seq(tensor(float))
-- `test_sequence_map_extract_shapes`: in_seq is seq(tensor(float))
-- `test_sequence_map_extract_shapes_expanded`: in_seq is seq(tensor(float))
-- `test_sequence_insert_at_back`: sequence is seq(tensor(int64))
-- `test_sequence_insert_at_front`: sequence is seq(tensor(int64))
-- `test_split_to_sequence_1`: seq is seq(tensor(float))
-- `test_split_to_sequence_2`: seq is seq(tensor(float))
-- `test_split_to_sequence_nokeepdims`: seq is seq(tensor(float))

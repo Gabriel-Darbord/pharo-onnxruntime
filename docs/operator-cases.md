@@ -14,14 +14,18 @@ licence Apache-2.0).
 2. The test `ORTOperatorCasesTest` runs the same models from Pharo, on the same
    machine and with the same options.
 
-For every case with dense tensors only, Pharo must give the same as Python: the
-same types, the same shapes and the same bytes. Where Python fails, Pharo must
-fail at the same step, with the same code and the same message. The test also
-reads each tensor as Pharo values and writes these again: this must give the same
-tensor.
+For every case, Pharo must give the same as Python: the same types, the same
+shapes and the same bytes. For a sequence, this means the same number of tensors,
+and the same tensor at each place. For a map, the same keys and the same value for
+each one. An optional value that is absent is not the same as an empty one. Where
+Python fails, Pharo must fail at the same step, with the same code and the same
+message. The test also reads each tensor as Pharo values and writes these again:
+this must give the same tensor.
 
-A case with another kind of value is not compared. It is named with its reason,
-and Pharo must signal an error that names the type.
+One case has an empty sequence as an input, which the
+[C API cannot make](limits.md#an-empty-sequence-as-an-input). There the test checks
+that Pharo signals the error for it, and then runs the case with an empty sequence
+that a model makes. The list names this case apart from the ones that pass.
 
 The script also compares the outputs of Python with the ones that ONNX expects,
 with the tolerances of ONNX.
@@ -29,8 +33,8 @@ with the tolerances of ONNX.
 ## What happened
 
 [The list](operator-cases-list.md) says how many cases there are of each kind, and
-names each case that did not give what ONNX expects or was not compared. The test
-writes it. The one in this repository was made on macOS arm64. For Linux, see the
+names each case that did not give what ONNX expects, and each case with a sequence or
+an optional value. The test writes it. The one in this repository was made on macOS arm64. For Linux, see the
 summary of each run of the continuous integration.
 
 Some cases run, and the runtime gives something else than ONNX expects, from

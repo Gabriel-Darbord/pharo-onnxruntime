@@ -5,7 +5,7 @@
 | Package | Group | What it holds |
 | --- | --- | --- |
 | `ONNXRuntime` | `Core` | the binding |
-| `ONNXRuntime-Examples` | `Examples` | the model of the example |
+| `ONNXRuntime-Examples` | `Examples` | the models of the example |
 | `ONNXRuntime-Development` | `Development` | what reads the C header |
 | `ONNXRuntime-Tests` | `Tests` | the tests |
 
@@ -16,6 +16,8 @@ The tags of `ONNXRuntime` go from the C API to what the user sees:
 - `Native`: the function table, the library, and `ORTHandle`, which owns one
   native object.
 - `Tensors`: `ORTTensor` and the element types.
+- `Types`: what a model declares: a tensor, a sequence, a map or an optional value.
+- `Values`: `ORTSequence`, `ORTMap`, and what they share with `ORTTensor`.
 - `Sessions`: `ORTSession` and what describes a model.
 - `Errors`.
 
@@ -35,6 +37,8 @@ To do it again, take the directory `include` that `ORTDownloader` unpacks:
 `ORTFunctionTableTest` compares the positions with what a small C program says. The
 test writes this program and compiles it with the same header, so it needs a C
 compiler. Another test checks the SHA-256 of the header.
+The same compiler builds `scripts/empty_sequence.c`, which shows a
+[limit of the C API](limits.md#an-empty-sequence-as-an-input).
 
 ## A new release of ONNX Runtime
 
@@ -66,6 +70,10 @@ variable `CI` is set, it fails instead.
 | `ONNXRUNTIME_CASES` | where the operator cases are |
 | `ONNXRUNTIME_REPORT` | the file where the list of the operator cases is written |
 
+`ORTLedgerTable` stands between the binding and the library in the tests of
+ownership. It counts what each call allocates and releases, and can make any call
+fail. So these tests do not wait for the garbage collector.
+
 A test cannot save the image and start it again. A script does it, on a copy of an
 image that holds the tests:
 
@@ -82,7 +90,7 @@ They have their versions pinned, and run with
 | --- | --- |
 | `scripts/operator_cases.py` | the operator cases, with what Python gives |
 | `scripts/test_models.py` | the small models of `ORTTestModels`: it prints the name and the bytes of each one, in Base64 |
-| `examples/iris/iris.py` | the model of the example |
+| `examples/iris/iris.py` | the models of the example, and what Python answers with them |
 
 ## Continuous integration
 
