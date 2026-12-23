@@ -18,7 +18,9 @@ The tags of `ONNXRuntime` go from the C API to what the user sees:
 - `Tensors`: `ORTTensor` and the element types.
 - `Types`: what a model declares: a tensor, a sequence, a map or an optional value.
 - `Values`: `ORTSequence`, `ORTMap`, and what they share with `ORTTensor`.
-- `Sessions`: `ORTSession` and what describes a model.
+- `Sessions`: `ORTSession` and what describes a model, then what makes a run:
+  `ORTRunFrame` is the memory of one call, `ORTRun` is a run in the background, and
+  `ORTRunQueue` gives the runs to a native thread.
 - `Errors`.
 
 ## The function table
@@ -74,11 +76,31 @@ variable `CI` is set, it fails instead.
 ownership. It counts what each call allocates and releases, and can make any call
 fail. So these tests do not wait for the garbage collector.
 
+`ORTRunRaces` starts runs in the background and disturbs them: other processes
+cancel them, wait too short a time, and close what they use, at moments that a seed
+chooses. The processors decide who wins. Each run must end once, and nothing may be
+left. The test plays 100 seeds, and you can play others:
+
+```smalltalk
+races := ORTRunRaces new.
+1000 to: 2000 do: [ :seed | races playWith: seed ].
+races outcomes.
+races problems.
+```
+
 A test cannot save the image and start it again. A script does it, on a copy of an
-image that holds the tests:
+image that holds the tests. It saves, quits and leaves the image during a run:
 
 ```sh
 scripts/check_restart.sh /path/to/vm /path/to/Pharo.image
+```
+
+An image cannot tell either whether it was frozen. Another script starts it and
+watches it from outside. It measures how long the image does not answer, cancels
+runs, closes what they use, and compares the answers with Python:
+
+```sh
+uv run --locked --script scripts/check_async.py /path/to/vm /path/to/Pharo.image
 ```
 
 ## Scripts
@@ -90,11 +112,12 @@ They have their versions pinned, and run with
 | --- | --- |
 | `scripts/operator_cases.py` | the operator cases, with what Python gives |
 | `scripts/test_models.py` | the small models of `ORTTestModels`: it prints the name and the bytes of each one, in Base64 |
+| `scripts/check_async.py` | nothing: it checks the runs in the background from outside, and prints what it measured |
 | `examples/iris/iris.py` | the models of the example, and what Python answers with them |
 
 ## Continuous integration
 
-`ci.yml` runs the tests, the operator cases and the restart on each version of
-Pharo. `optional.yml` does the same on the development version of Pharo, which can
+`ci.yml` runs the tests, the operator cases, the restart and the runs watched from
+outside on each version of Pharo. `optional.yml` does the same on the development version of Pharo, which can
 break for reasons that are not in this project: a failure there stops no merge.
 Both skip their jobs when a change touches only documentation.

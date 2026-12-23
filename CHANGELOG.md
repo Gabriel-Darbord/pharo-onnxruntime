@@ -23,4 +23,10 @@
   `ORTInvalidValueError` is signaled for a wrong name or a missing input, and
   `ORTInvalidTensorError` is now a subclass of it.
 - Signal an `ORTInvalidStringError` for a string of a model that is not in UTF-8.
+- Run a model in the background with `evaluateAsync:` and `runAsync:`, while the image
+  works. The run can be waited for by several processes, with a time limit or without,
+  and cancelled. It keeps the memory of the session and of its inputs until ONNX
+  Runtime has returned. A queue makes the runs one after the other and refuses more
+  than it can hold. A save or the end of the image cancels them first.
 - Add an example: small models, trained in Python, that classify iris flowers.
+  `ORTIrisGuess` follows a flower whose measures change.

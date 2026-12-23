@@ -12,6 +12,8 @@ longer need them.
 | The same, of a method with `do:` | the method, after the block |
 | The values that `run:` and `run:outputs:` answer | you |
 | The values that `evaluate:` makes | `evaluate:` itself; its answer is made of Pharo objects |
+| The values that a run of `runAsync:` answers | those who wait for it, once, or `discard` of the run |
+| The values that `evaluateAsync:` makes | the run; its answer is made of Pharo objects |
 | The values that you give to `ORTSequence withAll:` | you, and you can close them at once |
 | The value that `at:` of a sequence answers | you |
 | The value that `do:` of a sequence gives to its block | the sequence, after the block |
@@ -29,6 +31,14 @@ when one output of a run cannot be read, all the outputs of that run are release
 If you forget to close an object, the garbage collector releases its memory some
 time after nobody uses the object. Do not count on it: the memory of a session is
 large, and the image may see no reason to collect.
+
+## During a run in the background
+
+You can close a session, and the values that you gave to `runAsync:`, while the run
+uses them. For you they are closed at once: any use signals an `ORTClosedError`. The
+run holds their memory, and it is released when the function of ONNX Runtime has
+returned. It is the same when you forget them. [Runs in the
+background](background-runs.md) says more.
 
 ## From one model to the next
 
@@ -58,7 +68,8 @@ image. So a process cannot close a tensor while another one reads it.
 The memory of ONNX Runtime does not survive the end of the process. After you save
 the image and start it again, each session and each native value of before is
 closed: using it signals an `ORTClosedError`. ONNX Runtime itself is loaded again
-at the next use.
+at the next use. The runs in the background were
+[cancelled before the save](background-runs.md#saving-and-quitting).
 
 A session that you opened from a file opens it again when you ask:
 

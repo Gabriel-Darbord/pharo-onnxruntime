@@ -84,6 +84,12 @@ input close.
 [Tensors](tensors.md) says how to make them. A sequence or a map has a
 [native object](sequences-and-maps.md#run-it-with-native-values) too.
 
+## Run it in the background
+
+`evaluate:` and `run:` stop the image until the run ends. `evaluateAsync:` and
+`runAsync:` take the same arguments, and answer at once an `ORTRun`, which you can
+wait for or cancel. See [Runs in the background](background-runs.md).
+
 ## Options
 
 ```smalltalk
@@ -121,6 +127,8 @@ What you do not set is left to ONNX Runtime.
   has the `function` that failed, a `code`, a `codeName` such as
   `ORT_INVALID_ARGUMENT`, and the `runtimeMessage`.
 - `ORTClosedError`: see [Ownership](ownership.md).
+- `ORTRunCancelledError`, `ORTRunTimeoutError` and `ORTRunRefusedError`: only for
+  [runs in the background](background-runs.md).
 
 They are all subclasses of `ORTError`. The message starts with the input or the
 output where the problem is, and `location` answers it, such as
