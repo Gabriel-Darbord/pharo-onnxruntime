@@ -36,7 +36,7 @@ jobs:
       # bits of a result.
       - name: Write the operator cases, with what Python gives
         run: uv run --locked --script scripts/operator_cases.py "$ONNXRUNTIME_CASES"
-      - uses: hpi-swa/setup-smalltalkCI@c0a3a3b942ac515b6c3846ca2f65802d353757ef # 1.6.3
+      - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
         with:
           smalltalk-image: ${{ inputs.smalltalk }}
       - name: Run the tests
