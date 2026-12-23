@@ -70,6 +70,9 @@ def convert(classifier, path, doc_string, **settings):
         target_opset={"": 21, "ai.onnx.ml": 3},
         **settings)
     model.doc_string = doc_string
+    # The converter writes the operator sets in an order that changes from one run
+    # to the next.
+    model.opset_import.sort(key=lambda each: each.domain, reverse=True)
     onnx.checker.check_model(model, full_check=True)
     path.write_bytes(model.SerializeToString(deterministic=True))
     return onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
