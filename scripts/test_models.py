@@ -230,6 +230,24 @@ def models():
         [tensor("names", STRING, [2]), value("several", texts), value("byName", by(STRING))],
     )
 
+    # The character that can mark the byte order of a file is an ordinary one in a
+    # name, in a label and in an element. Two labels differ only by it.
+    yield "markedStrings", model(
+        "marked_strings",
+        [
+            node("Identity", ["\ufefftexts"], ["same\ufeff"]),
+            node(
+                "ZipMap",
+                ["scores"],
+                ["byName"],
+                domain="ai.onnx.ml",
+                classlabels_strings=["\ufeffsetosa", "setosa", "setosa\ufeff"],
+            ),
+        ],
+        [tensor("\ufefftexts", STRING, ["\ufeffcount"]), tensor("scores", FLOAT, ["rows", 3])],
+        [tensor("same\ufeff", STRING, ["\ufeffcount"]), value("byName", by(STRING))],
+    )
+
     # A type that the binding does not support.
     yield "sparseInput", model(
         "sparse_input",

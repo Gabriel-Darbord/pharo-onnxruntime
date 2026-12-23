@@ -282,6 +282,33 @@ ORTElementTypeTest >> testStrings [
 ]
 
 { #category : 'tests' }
+ORTElementTypeTest >> testStringsAreReadExactly [
+	"The first and the last character of each size in UTF-8, those around the surrogates, and the mark of the byte order, which Zinc drops."
+
+	#( 16r1 16r7F 16r80 16r7FF 16r800 16rD7FF 16rE000 16rFEFE 16rFEFF 16rFF00 16rFFFF 16r10000 16r10FFFF ) do: [ :codePoint |
+			| character |
+			character := (Character codePoint: codePoint) asString.
+			{
+				character.
+				(character , 'a').
+				('a' , character).
+				('a' , character , character , 'b') } do: [ :string |
+				self assert: (ORTInvalidStringError decode: string utf8Encoded) equals: string ] ]
+]
+
+{ #category : 'tests' }
+ORTElementTypeTest >> testStringsThatAreNotInUTF8 [
+	"A wrong byte, one that is missing beside a mark of the byte order, a surrogate, and characters in more bytes than they need: Zinc takes the last one."
+
+	#( #[ 255 ] #[ 97 195 ] #[ 225 239 187 191 ] #[ 239 187 191 128 ] #[ 239 187 ] #[ 237 160 128 ] #[ 192 128 ] #[ 240 143 191 191 ] )
+		do: [ :bytes |
+				self
+					should: [ ORTInvalidStringError decode: bytes ]
+					raise: ORTInvalidStringError
+					withExceptionDo: [ :error | self assert: error bytes equals: bytes ] ]
+]
+
+{ #category : 'tests' }
 ORTElementTypeTest >> testUnknownTypes [
 
 	self should: [ ORTElementType named: #float128 ] raise: ORTUnsupportedTypeError.

@@ -514,6 +514,39 @@ ORTNestedValueTest >> testStringsThatAreNotInUTF8 [
 				withExceptionDo: [ :error | self assert: error messageText equals: each value ] ]
 ]
 
+{ #category : 'tests - maps' }
+ORTNestedValueTest >> testStringsWithAByteOrderMark [
+	"The character that can mark the byte order of a file is one of the characters of a name, a label or an element. Python answers the same."
+
+	| mark texts labels |
+	mark := (Character codePoint: 16rFEFF) asString.
+	texts := {
+		         ('b' , mark).
+		         ('a' , mark , 'b').
+		         mark.
+		         (mark , mark , 'a') }.
+	labels := {
+		          (mark , 'setosa' -> 1.0).
+		          ('setosa' -> 2.0).
+		          ('setosa' , mark -> 3.0) } asDictionary.
+	ORTSession onBytes: ORTTestModels markedStrings do: [ :session |
+			| results |
+			self assert: session inputs first name equals: mark , 'texts'.
+			self assert: session inputs first shape equals: { (mark , 'count') }.
+			results := session evaluate: {
+					           (mark , 'texts' -> texts).
+					           ('scores' -> #( #( 1 2 3 ) )) }.
+			self assert: (results at: 'same' , mark) equals: texts.
+			self assert: (results at: 'byName') equals: { labels } ].
+	ORTMap
+		from: labels
+		keyType: #string
+		valueType: #float
+		do: [ :map |
+				self assert: map size equals: 3.
+				self assert: map asPharoValue equals: labels ]
+]
+
 { #category : 'tests - sequences' }
 ORTNestedValueTest >> testTensorsOfDifferentShapes [
 	"Arrays of the same size stay several tensors."
