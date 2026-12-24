@@ -67,7 +67,10 @@ LONG, SHORTEST = 2.8, 2.0
 # Nothing that is waited for should take as long.
 LIMIT = 20
 
-MATRIX = np.random.default_rng(1).uniform(-0.1, 0.1, (256, 256)).astype(np.float32).tolist()
+# The products of this matrix stay near 0.8. With numbers around zero they would
+# shrink at each step, and become too small for a normal 32-bit float. Some
+# processors need 70 times as long for those, so a long run would never end there.
+MATRIX = np.random.default_rng(1).uniform(0, 0.01, (256, 256)).astype(np.float32).tolist()
 
 
 def product(steps):
@@ -148,6 +151,13 @@ class Image:
     """A Pharo image that this script started, and what it says, with the time."""
 
     def __init__(self, vm, image, directory):
+        # stop() can come at any time after the start of the VM, and reads these.
+        self.pid = None
+        self.asked = []
+        self.beats = []
+        self.events = queue.Queue()
+        self.ids = 0
+        self.directory = pathlib.Path(directory)
         listener = socket.create_server(("127.0.0.1", 0))
         listener.settimeout(LIMIT)
         port = listener.getsockname()[1]
@@ -169,10 +179,6 @@ class Image:
         finally:
             listener.close()
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        self.directory = pathlib.Path(directory)
-        self.beats = []
-        self.events = queue.Queue()
-        self.ids = 0
         threading.Thread(target=self.read, daemon=True).start()
         try:
             _, event = self.expect("ready")
@@ -197,7 +203,9 @@ class Image:
 
     def ask(self, do, **what):
         self.connection.sendall((json.dumps({"do": do, **what}) + "\n").encode())
-        return time.monotonic()
+        now = time.monotonic()
+        self.asked.append((now, do, what))
+        return now
 
     def run(self, way, model, inputs, **what):
         self.ids += 1
@@ -264,13 +272,43 @@ class Image:
         check(code == 0, f"the image ended with the code {code}")
 
     def stop(self):
-        """After a failure: show what the VM wrote, and end the processes that
-        this script started."""
+        """After a failure: show what the image does and what the VM wrote, and
+        end the processes that this script started. It signals no error, which
+        would hide the failure."""
         if self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGKILL)
+            if self.pid:
+                self.describe()
+            try:
+                os.killpg(self.process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                # They ended meanwhile. macOS refuses the signal to a process
+                # that ended and that nobody waited for yet.
+                pass
             self.process.wait()
         self.output.seek(0)
-        print(self.output.read()[-3000:], file=sys.stderr)
+        print(self.output.read()[-20000:], file=sys.stderr)
+
+    def describe(self):
+        """Tell an image that is stuck from one that works or that waits. At
+        SIGUSR1, the VM writes the stacks of all processes of the image. On
+        macOS, this can end a VM that is inside ONNX Runtime, so it comes last."""
+        now, beats = time.monotonic(), len(self.beats)
+        for asked, do, what in self.asked[-3:]:
+            print(f"Request {now - asked:.1f} s ago: {do} {what}", file=sys.stderr)
+        last = f", the last one {now - self.beats[-1]:.1f} s ago" if beats else ""
+        print(f"Heartbeats until now: {beats}{last}", file=sys.stderr)
+        print(f"What the image said and nobody read: {[event for _, event in list(self.events.queue)]}", file=sys.stderr)
+        try:
+            used = self.processor_time()
+            time.sleep(1)
+            used = self.processor_time() - used
+            print(f"In one more second: {len(self.beats) - beats} heartbeats, {used:.2f} s of processor time", file=sys.stderr)
+            os.kill(self.pid, signal.SIGUSR1)
+            time.sleep(1)
+            if self.process.poll() is not None:
+                print("The VM ended when it was asked for its stacks, so they can be missing.", file=sys.stderr)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"The VM is gone: {error}", file=sys.stderr)
 
 
 # ---- The checks --------------------------------------------------------------
@@ -319,6 +357,7 @@ def check_responses(image, ways, path, count):
     steps = calibrate(image, ways[-1], path)
     answers = {}
     print("\n## A long run on one thread\n")
+    print(f"{steps} steps should take {LONG} s.\n")
     print("| Way | Run | Steps | Time | Heartbeats | Longest gap | Request sent at | Reply after | Reply before the end |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for way in ways:

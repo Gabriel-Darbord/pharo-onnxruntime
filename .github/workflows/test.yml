@@ -49,6 +49,9 @@ jobs:
       - name: Save the image during a run, start it again, and leave it during a run
         run: scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
         timeout-minutes: 5
+      - name: Check that the watcher reports an image that fails
+        run: uv run --locked --script scripts/test_watcher.py
+        timeout-minutes: 2
       - name: Watch the image from outside during long runs, and cancel them
         run: |
           uv run --locked --script scripts/check_async.py "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE" > watched.md || failed=1
