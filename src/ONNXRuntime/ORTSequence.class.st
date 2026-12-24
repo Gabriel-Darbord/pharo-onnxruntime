@@ -172,7 +172,7 @@ ORTSequence >> items: aCollection in: aRuntime [
 	aRuntime critical: [
 			| addresses |
 			addresses := OrderedCollection new: size.
-			aCollection withIndexDo: [ :each :index | ORTError atItem: index during: [ addresses add: (each addressFor: aRuntime) ] ].
+			aCollection withIndexDo: [ :each :index | ORTError atItem: index during: [ addresses add: (each sharedAddressFor: aRuntime) ] ].
 			self own: [ aRuntime makeValue: 'ONNX_TYPE_SEQUENCE' from: addresses ] of: aRuntime ]
 ]
 

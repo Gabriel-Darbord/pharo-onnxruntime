@@ -13,12 +13,17 @@ import json
 import sys
 from pathlib import Path
 
+import os
+
+os.environ['ORT_DISABLE_TELEMETRY'] = '1'
+
 import numpy as np
 import onnx
 import onnxruntime as rt
 from onnx import TensorProto as T, helper as h
 
 # Microsoft ONNX Runtime v1.32.0, onnxruntime/test/testdata (MIT).
+MUL = "CAMSBmNoZW50YTpwChUKAVgKAVcSAVkaBW11bF8xIgNNdWwSCG11bCB0ZXN0KiMIAwgCEAEiGAAAgD8AAABAAABAQAAAgEAAAKBAAADAQEIBV1oTCgFYEg4KDAgBEggKAggDCgIIAmITCgFZEg4KDAgBEggKAggDCgIIAkIECgAQBw=="
 CONSTANT = "CAcSCGRtaXRyaXNtOpQBCmQSBnZhbHVlcxoIQ29uc3RhbnQiCENvbnN0YW50KkQKBXZhbHVloAELsgE3ChwIAxABIgx4zOE/aOHMPpOOej9CCENvbnN0YW50EhMIAxAHOgMCAwVCCGluZGljaWVzGAMYAzoAEhJDb25zdGFudE5vZGVPdXRwdXRiGAoGdmFsdWVzEg5CDAgBEggKAggDCgIIA0IECgAQDA=="
 MATMUL = "CAcSCGRtaXRyaXNtOqABCkYKCHNwYXJzZV9BCgdkZW5zZV9CEgdkZW5zZV9ZGgRTcE1NIhNTcGFyc2VUb0RlbnNlTWF0TXVsOg1jb20ubWljcm9zb2Z0EgRTcE1NWhoKCHNwYXJzZV9BEg5CDAgBEggKAggJCgIICVoZCgdkZW5zZV9CEg4KDAgBEggKAggJCgIICWIZCgdkZW5zZV9ZEg4KDAgBEggKAggJCgIICUIRCg1jb20ubWljcm9zb2Z0EAE="
 
@@ -148,9 +153,100 @@ def matrices(directory, count):
     print(count, "seeded products")
 
 
+
+def binding_types(directory):
+    # CPU cases of onnxruntime_test_python_iobinding.py, Microsoft, MIT, v1.32.0.
+    # ml_dtypes produces the same bytes as torch.arange(8).to(dtype).
+    import ml_dtypes as ml
+
+    opset = max(v for (d, v) in h.OP_SET_ID_VERSION_MAP if d == "ai.onnx")
+    cases = []
+    for dtype in [np.float32, np.float64, np.int32, np.uint32, np.int64, np.uint64,
+                  np.int16, np.uint16, np.int8, np.uint8, np.float16, np.bool_,
+                  ml.bfloat16, ml.float8_e4m3fn, ml.float8_e5m2]:
+        extended = dtype in (ml.bfloat16, ml.float8_e4m3fn, ml.float8_e5m2)
+        x = np.arange(8).astype(dtype)
+        if not extended:
+            x = x.reshape(4, 2)
+        code = h.np_dtype_to_tensor_dtype(x.dtype)
+        shape = [None] if extended else [None, 2]
+        model = h.make_model(
+            h.make_graph([h.make_node("Identity", ["X"], ["Y"])], "lr",
+                         [h.make_tensor_value_info("X", code, shape)],
+                         [h.make_tensor_value_info("Y", code, shape)]),
+            producer_name="dummy", producer_version="0", ir_version=10 if extended else 7,
+            opset_imports=[h.make_opsetid("", opset)],
+        ).SerializeToString()
+        s = session(model)
+        io = s.io_binding()
+        y = np.zeros_like(x)
+        io.bind_input("X", "cpu", 0, code, x.shape, x.ctypes.data)
+        io.bind_output("Y", "cpu", 0, code, y.shape, y.ctypes.data)
+        s.run_with_iobinding(io)
+        assert y.tobytes() == x.tobytes()
+        if not extended:
+            value = rt.OrtValue.ortvalue_from_numpy(x)
+            io = s.io_binding()
+            io.bind_ortvalue_input("X", value)
+            io.bind_output("Y")
+            s.run_with_iobinding(io)
+            np.testing.assert_array_equal(io.get_outputs()[0].numpy(), x)
+            io.bind_input("X", "cpu", 0, dtype, x.shape, value.data_ptr())
+            s.run_with_iobinding(io)
+            np.testing.assert_array_equal(io.get_outputs()[0].numpy(), x)
+        cases.append([code, list(x.shape), list(x.tobytes()), base64.b64encode(model).decode()])
+    (directory / "bindings.json").write_text(json.dumps(cases))
+    print(len(cases), "CPU element types")
+
+
+def binding_product():
+    s = session(base64.b64decode(MUL))
+    x = np.arange(1, 7, dtype=np.float32).reshape(3, 2)
+    io = s.io_binding()
+    io.bind_cpu_input("X", x)
+    io.bind_output("Y")
+    s.run_with_iobinding(io)
+    io.synchronize_outputs()
+    np.testing.assert_array_equal(io.copy_outputs_to_cpu()[0], x * x)
+    for dtype in (int(T.STRING), np.dtype("U1"), np.dtype("S1"), np.dtype(object)):
+        try:
+            io.bind_input("X", "cpu", 0, dtype, [1], x.ctypes.data)
+        except RuntimeError as err:
+            assert "Only binding non-string Tensors" in str(err)
+        else:
+            raise AssertionError("Raw string accepted")
+    for mode in ("pointer", "value", "allocated"):
+        io = s.io_binding()
+        y = rt.OrtValue.ortvalue_from_shape_and_type(x.shape, x.dtype)
+        if mode == "value":
+            io.bind_ortvalue_output("Y", y)
+        elif mode == "pointer":
+            io.bind_output("Y", "cpu", 0, x.dtype, x.shape, y.data_ptr())
+        else:
+            io.bind_output("Y")
+        for scale in (1, 2):
+            a = rt.OrtValue.ortvalue_from_numpy(scale * x)
+            if mode == "value":
+                io.bind_ortvalue_input("X", a)
+            else:
+                io.bind_input("X", "cpu", 0, x.dtype, x.shape, a.data_ptr())
+            io.synchronize_inputs()
+            s.run_with_iobinding(io)
+            io.synchronize_outputs()
+            for _ in range(2):
+                out, = io.get_outputs()
+                assert out.device_name().lower() == "cpu"
+                np.testing.assert_array_equal(out.numpy(), x * x * scale)
+            if mode != "allocated":
+                np.testing.assert_array_equal(y.numpy(), x * x * scale)
+    print("CPU binding, replacement, repeated reads and string rejection passed")
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     root.mkdir(exist_ok=True)
     probe(root)
     upstream(root)
     matrices(root, int(sys.argv[2]) if len(sys.argv) > 2 else 5000)
+    binding_types(root)
+    binding_product()

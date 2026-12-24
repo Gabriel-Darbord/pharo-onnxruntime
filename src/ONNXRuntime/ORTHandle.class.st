@@ -28,7 +28,8 @@ Class {
 		'releaser',
 		'description',
 		'holds',
-		'deferred'
+		'deferred',
+		'writeState'
 	],
 	#category : 'ONNXRuntime-Native',
 	#package : 'ONNXRuntime',
@@ -45,10 +46,42 @@ ORTHandle >> address [
 	^ address
 ]
 
+{ #category : 'holding' }
+ORTHandle >> beginWrite [
+
+	self checkWritable.
+	writeState := #writing.
+	holds := 1.
+	^ address
+]
+
+{ #category : 'holding' }
+ORTHandle >> checkWritable [
+
+	self address.
+	writeState ifNil: [ ORTInvalidValueError signal: 'Use an unshared numeric tensor created from Pharo data' ].
+	holds = 0 ifFalse: [ ORTInvalidValueError signal: 'This buffer is in use' ]
+]
+
 { #category : 'initialization' }
 ORTHandle >> description: aString [
 
 	description := aString
+]
+
+{ #category : 'holding' }
+ORTHandle >> enableWriting [
+
+	writeState := #ready
+]
+
+{ #category : 'holding' }
+ORTHandle >> endWrite: success [
+
+	writeState := success
+		              ifTrue: [ #ready ]
+		              ifFalse: [ #invalid ].
+	self letGo
 ]
 
 { #category : 'finalization' }
@@ -63,7 +96,7 @@ ORTHandle >> hold [
 	"Keep the native object alive until #letGo, also when I am released before. Answer its address. The caller holds the mutex of the runtime, and lets go even when it is terminated."
 
 	| held |
-	held := self address.
+	held := self readAddress.
 	holds := holds + 1.
 	^ held
 ]
@@ -102,7 +135,17 @@ ORTHandle >> letGo [
 					(holds = 0 and: [ deferred isNotNil ]) ifTrue: [
 							released := deferred.
 							deferred := nil.
-							runtime isValid ifTrue: [ runtime call: releaser with: { released } ] ] ] ]
+							runtime isValid ifTrue: [ self releaseNative: released ] ] ] ]
+]
+
+{ #category : 'holding' }
+ORTHandle >> readAddress [
+
+	| current |
+	current := self address.
+	writeState = #writing ifTrue: [ ORTInvalidValueError signal: 'This buffer is being written' ].
+	writeState = #invalid ifTrue: [ ORTInvalidValueError signal: 'This output has no valid result. Refill it or run again' ].
+	^ current
 ]
 
 { #category : 'releasing' }
@@ -115,7 +158,7 @@ ORTHandle >> release [
 					released := self address.
 					address := nil.
 					holds = 0
-						ifTrue: [ runtime call: releaser with: { released } ]
+						ifTrue: [ self releaseNative: released ]
 						ifFalse: [ deferred := released ] ] ]
 ]
 
@@ -133,6 +176,12 @@ ORTHandle >> releaseIfOpen [
 	runtime critical: [ self isOpen ifTrue: [ self release ] ]
 ]
 
+{ #category : 'private' }
+ORTHandle >> releaseNative: released [
+
+	runtime call: releaser with: { released }
+]
+
 { #category : 'accessing' }
 ORTHandle >> runtime [
 
@@ -146,4 +195,12 @@ ORTHandle >> runtime: aRuntime address: anAddress releaser: aName description: a
 	address := anAddress.
 	releaser := aName.
 	description := aString
+]
+
+{ #category : 'holding' }
+ORTHandle >> share [
+	"An alias can escape in a sequence or a native result."
+
+	self readAddress.
+	writeState := nil
 ]

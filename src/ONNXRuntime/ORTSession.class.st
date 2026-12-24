@@ -96,6 +96,14 @@ ORTSession class >> onFile: aFile options: anORTSessionOptions [
 		  yourself
 ]
 
+{ #category : 'binding' }
+ORTSession >> binding [
+
+	^ ORTBinding new
+		  session: self handle: handle;
+		  yourself
+]
+
 { #category : 'initialization' }
 ORTSession >> bytes: aByteArray options: anORTSessionOptions [
 	"The library reads as many bytes as the size says. Only a byte array has them: an ExternalAddress, although it is a subclass, points to memory of an unknown size."
@@ -198,7 +206,8 @@ ORTSession >> frameFor: aDictionary outputs: names [
 	runtime := handle runtime.
 	^ ORTRunFrame new
 		  runtime: runtime session: handle address;
-		  inputs: (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value addressFor: runtime ] ])
+		  inputs:
+			  (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value sharedAddressFor: runtime ] ])
 		  named: aDictionary keys;
 		  outputs: (names collect: [ :each | self outputNamed: each ]);
 		  yourself
