@@ -146,6 +146,16 @@ ORTRuntime >> countItemsOf: anAddress [
 					  out } ]
 ]
 
+{ #category : 'accessing' }
+ORTRuntime >> cpuMemoryInfo [
+	"Borrow the memory description of the default CPU allocator."
+
+	^ self addressFrom: [ :out |
+			  self call: 'AllocatorGetInfo' with: {
+					  allocator.
+					  out } ]
+]
+
 { #category : 'calling' }
 ORTRuntime >> critical: aBlock [
 	"Evaluate the block while no other process makes a native call, closes a tensor or closes a session. It must be short, because the process of the user interface may wait for it: change native memory into Pharo objects outside of it."

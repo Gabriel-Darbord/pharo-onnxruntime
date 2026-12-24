@@ -66,6 +66,12 @@ ORTValueType >> isSequence [
 ]
 
 { #category : 'testing' }
+ORTValueType >> isSparseTensor [
+
+	^ false
+]
+
+{ #category : 'testing' }
 ORTValueType >> isSupported [
 	"Whether this binding makes and reads values of my type."
 
