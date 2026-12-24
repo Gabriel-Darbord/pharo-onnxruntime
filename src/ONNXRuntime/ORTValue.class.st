@@ -31,19 +31,22 @@ ORTValue class >> isAbstract [
 
 { #category : 'instance creation' }
 ORTValue class >> onAddress: anAddress of: aRuntime declaredAs: aValueType [
-	"What a run answered, where the model declares this type. The new object takes the native value, and releases it when nothing can be made of it."
+	"What a run answered, where the model declares this type. The new object takes the native value, which is released when nothing can be made of it. One handle owns the value from the beginning, so that it is released once, whoever does it. The caller sends this in ORTRuntime>>#complete:."
 
-	^ aRuntime critical: [
-			  | reader |
-			  reader := ORTTypeReader on: aRuntime.
-			  [
-				  (reader hasValueAt: anAddress)
-					  ifTrue: [ (reader typeOfValueAt: anAddress) valueOnAddress: anAddress of: aRuntime ]
-					  ifFalse: [
-							  | absent |
-							  absent := ORTAbsentValue of: aValueType.
-							  aRuntime call: 'ReleaseValue' with: { anAddress }.
-							  absent ] ] ifCurtailed: [ aRuntime call: 'ReleaseValue' with: { anAddress } ] ]
+	| handle reader |
+	handle := ORTHandle new
+		          runtime: aRuntime
+		          address: anAddress
+		          releaser: 'ReleaseValue'
+		          description: 'value';
+		          yourself.
+	reader := ORTTypeReader on: aRuntime.
+	^ [
+		  (reader hasValueAt: anAddress)
+			  ifTrue: [ (reader typeOfValueAt: anAddress) valueOn: handle ]
+			  ifFalse: [
+					  handle release.
+					  ORTAbsentValue of: aValueType ] ] ifCurtailed: [ handle releaseIfOpen ]
 ]
 
 { #category : 'calling' }
@@ -84,6 +87,14 @@ ORTValue >> closeIfOpen [
 	handle releaseIfOpen
 ]
 
+{ #category : 'calling' }
+ORTValue >> handleFor: aRuntime [
+	"What a run of this runtime holds, so that it keeps my memory when I am closed before its end. The caller holds the mutex of the runtime."
+
+	self addressFor: aRuntime.
+	^ handle
+]
+
 { #category : 'testing' }
 ORTValue >> isAbsent [
 	"Whether I am an optional value that is absent."
@@ -106,10 +117,11 @@ ORTValue >> kind [
 ]
 
 { #category : 'private' }
-ORTValue >> own: anAddress of: aRuntime [
+ORTValue >> own: aCreation of: aRuntime [
+	"The block answers the address of a new native value."
 
 	handle := aRuntime
-		          own: anAddress
+		          own: aCreation
 		          releasedBy: 'ReleaseValue'
 		          named: self kind
 		          for: self
@@ -132,6 +144,15 @@ ORTValue >> printOn: aStream [
 	aStream nextPut: $)
 ]
 
+{ #category : 'private' }
+ORTValue >> take: aHandle [
+	"The native value of this handle is mine from now on."
+
+	handle := aHandle.
+	handle description: self kind.
+	handle releaseAfter: self
+]
+
 { #category : 'accessing' }
 ORTValue >> valueType [
 	"My ORTValueType. It says what I am, not what a model declares: it is never optional, except the one of an absent value."
@@ -141,9 +162,7 @@ ORTValue >> valueType [
 
 { #category : 'calling' }
 ORTValue >> withAddress: aBlock [
-	"Evaluate the block with my address and my runtime, while nobody can close me."
+	"Evaluate the block with my address and my runtime. When another process closes me meanwhile, my memory stays until the block returns."
 
-	| runtime |
-	runtime := handle runtime.
-	^ runtime critical: [ aBlock value: handle address value: runtime ]
+	^ handle holdDuring: aBlock
 ]

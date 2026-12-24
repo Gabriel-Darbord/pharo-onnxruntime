@@ -24,7 +24,10 @@ With native values, nothing is copied but what you ask for, and you close them:
 	input close.
 	session close
 
-A run blocks the whole image until it ends.
+These messages stop the whole image until the run ends. #evaluateAsync: and #runAsync: take the same arguments and answer an ORTRun at once. The image goes on, and the run can be cancelled:
+
+	run := session evaluateAsync: { 'x' -> #( #( 1 2 ) #( 3 4 ) ) }.
+	run wait
 
 Once I am closed, running me signals an ORTClosedError, and so does closing me again. It is the same after the image was saved and started again. #reopen opens my file again.
 
@@ -156,16 +159,21 @@ ORTSession >> evaluate: aDictionary [
 
 { #category : 'running' }
 ORTSession >> evaluate: aDictionary outputs: names [
-	"The values are made with the library that opened me, which may no longer be the current one."
 
-	| values runtime |
-	runtime := self withAddress: [ :address :mine | mine ].
-	values := OrderedDictionary new.
-	^ [
-		  | results |
-		  aDictionary asDictionary keysAndValuesDo: [ :name :object | values at: name put: (self valueOf: object for: name in: runtime) ].
-		  results := self run: values outputs: names.
-		  [ self pharoValuesOf: results ] ensure: [ results do: [ :each | each close ] ] ] ensure: [ values do: [ :each | each close ] ]
+	^ self withValuesOf: aDictionary do: [ :values | ORTRunFrame pharoValuesOf: (self run: values outputs: names) ]
+]
+
+{ #category : 'running in the background' }
+ORTSession >> evaluateAsync: aDictionary [
+	"The same as #evaluate:, but answer at once an ORTRun, and let the image work while the model runs. What is wrong with the names or the values is signaled here, and what goes wrong later by #wait of the run. The inputs are copied before I answer: change your objects as you like."
+
+	^ self evaluateAsync: aDictionary outputs: (outputs collect: [ :each | each name ])
+]
+
+{ #category : 'running in the background' }
+ORTSession >> evaluateAsync: aDictionary outputs: names [
+
+	^ self withValuesOf: aDictionary do: [ :values | self submit: values outputs: names answeringNativeValues: false ]
 ]
 
 { #category : 'accessing' }
@@ -180,6 +188,20 @@ ORTSession >> file: aFileReference options: anORTSessionOptions [
 	file := aFileReference.
 	options := anORTSessionOptions.
 	self openFile
+]
+
+{ #category : 'private' }
+ORTSession >> frameFor: aDictionary outputs: names [
+	"The caller holds the mutex of my runtime."
+
+	| runtime |
+	runtime := handle runtime.
+	^ ORTRunFrame new
+		  runtime: runtime session: handle address;
+		  inputs: (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value addressFor: runtime ] ])
+		  named: aDictionary keys;
+		  outputs: (names collect: [ :each | self outputNamed: each ]);
+		  yourself
 ]
 
 { #category : 'private' }
@@ -237,6 +259,18 @@ ORTSession >> inputs [
 	^ inputs copy
 ]
 
+{ #category : 'private' }
+ORTSession >> inputsFrom: aDictionary outputs: names [
+	"The native values by name, once everything is checked. The C API takes no absent value: leaving it out says that it is absent."
+
+	| values |
+	self checkOutputs: names.
+	values := OrderedDictionary new.
+	aDictionary asDictionary keysAndValuesDo: [ :name :object | values at: name put: (self valueFrom: object for: name) ].
+	self checkInputs: values keys.
+	^ values reject: [ :each | each isAbsent ]
+]
+
 { #category : 'accessing' }
 ORTSession >> inputsWithDefault [
 	"What the model takes but does not need: an ORTValueInfo for each input that has a value in the model. A run uses that value when it is given no other."
@@ -284,11 +318,11 @@ ORTSession >> openWith: aBlock [
 	runtime critical: [
 			handle := options in: runtime do: [ :address |
 					          runtime
-						          own: (runtime addressFrom: [ :out | aBlock value: runtime value: address value: out ])
+						          own: [ runtime addressFrom: [ :out | aBlock value: runtime value: address value: out ] ]
 						          releasedBy: 'ReleaseSession'
 						          named: 'session'
 						          for: self ].
-			[ self readInputsAndOutputs ] ifCurtailed: [ self close ] ]
+			[ self readInputsAndOutputs ] ifCurtailed: [ handle releaseIfOpen ] ]
 ]
 
 { #category : 'accessing' }
@@ -308,15 +342,6 @@ ORTSession >> outputs [
 	"What the model answers: an ORTValueInfo for each output."
 
 	^ outputs copy
-]
-
-{ #category : 'private' }
-ORTSession >> pharoValuesOf: aDictionary [
-
-	| values |
-	values := OrderedDictionary new.
-	aDictionary keysAndValuesDo: [ :name :value | values at: name put: (ORTError atOutput: name during: [ value asPharoValue ]) ].
-	^ values
 ]
 
 { #category : 'printing' }
@@ -368,29 +393,43 @@ ORTSession >> run: aDictionary [
 ORTSession >> run: aDictionary outputs: names [
 	"The same for some of the outputs. The model then computes only what they need."
 
-	| values inputNames |
-	self checkOutputs: names.
-	values := OrderedDictionary new.
-	aDictionary asDictionary keysAndValuesDo: [ :name :object | values at: name put: (self valueFrom: object for: name) ].
-	self checkInputs: values keys.
-	"The C API takes no absent value: leaving it out says that it is absent."
-	inputNames := values keys reject: [ :each | (values at: each) isAbsent ].
-	^ self withAddress: [ :address :runtime |
-			  | addresses results |
-			  addresses := inputNames collect: [ :each | ORTError atInput: each during: [ (values at: each) addressFor: runtime ] ].
-			  results := ByteArray new: names size * ExternalAddress wordSize.
-			  runtime withCStrings: inputNames do: [ :inputPointers |
-					  runtime withCStrings: names do: [ :outputPointers |
-							  runtime call: 'Run' with: {
-									  address.
-									  nil.
-									  inputPointers.
-									  (runtime pointersTo: addresses).
-									  addresses size.
-									  outputPointers.
-									  names size.
-									  results } ] ].
-			  self valuesNamed: names at: results of: runtime ]
+	| values runtime |
+	values := self inputsFrom: aDictionary outputs: names.
+	runtime := handle runtime.
+	^ runtime complete: [
+			  runtime critical: [
+					  | frame |
+					  frame := self frameFor: values outputs: names.
+					  runtime call: 'Run' with: (frame argumentsWithOptions: nil).
+					  frame takeOutputs ] ]
+]
+
+{ #category : 'running in the background' }
+ORTSession >> runAsync: aDictionary [
+	"The same as #run:, but answer at once an ORTRun, and let the image work while the model runs. The run keeps the memory of the inputs and mine: we can be closed before it ends. Whoever waits for the results closes them."
+
+	^ self runAsync: aDictionary outputs: (outputs collect: [ :each | each name ])
+]
+
+{ #category : 'running in the background' }
+ORTSession >> runAsync: aDictionary outputs: names [
+
+	^ self submit: aDictionary outputs: names answeringNativeValues: true
+]
+
+{ #category : 'private' }
+ORTSession >> submit: aDictionary outputs: names answeringNativeValues: aBoolean [
+	"The frame asks for every address, so an error comes before anything is held. The refusal is signaled without the mutex: a debugger could stay open on it."
+
+	| values runtime run refusal |
+	values := self inputsFrom: aDictionary outputs: names.
+	runtime := handle runtime.
+	run := ORTRun new.
+	refusal := runtime critical: [
+			           run frame: (self frameFor: values outputs: names) answersNativeValues: aBoolean.
+			           run submitHolding: (values values collect: [ :each | each handleFor: runtime ]) , { handle } ].
+	refusal ifNotNil: [ ORTRunRefusedError signal: refusal ].
+	^ run
 ]
 
 { #category : 'private' }
@@ -424,28 +463,24 @@ ORTSession >> valueOf: anObject for: aString in: aRuntime [
 			  type valueFrom: anObject in: aRuntime ]
 ]
 
-{ #category : 'private' }
-ORTSession >> valuesNamed: names at: bytes of: aRuntime [
-	"The results of a run, which are mine to release: when one of them cannot be read, I release them all."
-
-	| addresses values |
-	addresses := (1 to: names size) collect: [ :index | bytes pointerAt: index - 1 * ExternalAddress wordSize + 1 ].
-	values := OrderedCollection new.
-	[
-		names with: addresses do: [ :name :address |
-				values add:
-					(ORTError atOutput: name during: [ ORTValue onAddress: address of: aRuntime declaredAs: (self outputNamed: name) valueType ]) ] ]
-		ifCurtailed: [
-				values do: [ :each | each close ].
-				(addresses allButFirst: values size + 1) do: [ :each | aRuntime call: 'ReleaseValue' with: { each } ] ].
-	^ OrderedDictionary newFromKeys: names andValues: values
-]
-
 { #category : 'calling' }
 ORTSession >> withAddress: aBlock [
-	"Evaluate the block with my address and my runtime, while nobody can close me."
+	"Evaluate the block with my address and my runtime. When another process closes me meanwhile, the model stays until the block returns."
 
-	| runtime |
-	runtime := handle runtime.
-	^ runtime critical: [ aBlock value: handle address value: runtime ]
+	^ handle holdDuring: aBlock
+]
+
+{ #category : 'private' }
+ORTSession >> withValuesOf: aDictionary do: aBlock [
+	"Evaluate the block with the native values of these Pharo objects, which are closed afterwards. They are made with the library that opened me, which may no longer be the current one. When this process is terminated, the dictionary must not be half changed."
+
+	| values runtime |
+	runtime := self withAddress: [ :address :mine | mine ].
+	values := OrderedDictionary new.
+	^ [
+		  aDictionary asDictionary keysAndValuesDo: [ :name :object |
+				  | value |
+				  value := self valueOf: object for: name in: runtime.
+				  runtime complete: [ values at: name put: value ] ].
+		  aBlock value: values ] ensure: [ values do: [ :each | each close ] ]
 ]

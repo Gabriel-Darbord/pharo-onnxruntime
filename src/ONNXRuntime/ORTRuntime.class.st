@@ -1,7 +1,7 @@
 "
 I am ONNX Runtime loaded in this process: its function table, its environment and its default allocator. There is one current instance, made at the first use, and made again after the image was started again.
 
-I make every native call, one at a time: a call and the checks before it run in #critical:, so that no other process closes a tensor or a session between the check and the call.
+I make the native calls one at a time: a call and the checks before it run in #critical:, so that no other process closes a tensor or a session between the check and the call. What takes long, such as making Pharo arrays of a large tensor, happens outside of it, while the ORTHandle of the tensor is held. A run that was asked with #runAsync: or #evaluateAsync: is the exception. It works in a thread of its own, for my ORTRunQueue, and holds what it uses in another way: see ORTHandle.
 
 The official builds of ONNX Runtime send usage events to Microsoft. I turn this off before I load the library.
 
@@ -15,7 +15,8 @@ Instance variables:
 - table: the functions of the C API
 - environment: the address of the OrtEnv
 - allocator: the address of the default OrtAllocator
-- mutex: held during every native call
+- mutex: held during the native calls that I make myself
+- runQueue: the runs that go on while the image works
 - workingSession: the session of the image in which my addresses are valid
 "
 Class {
@@ -28,7 +29,8 @@ Class {
 		'allocator',
 		'mutex',
 		'workingSession',
-		'version'
+		'version',
+		'runQueue'
 	],
 	#classInstVars : [
 		'current',
@@ -51,7 +53,7 @@ ORTRuntime class >> current [
 { #category : 'class initialization' }
 ORTRuntime class >> initialize [
 
-	currentMutex := Mutex new
+	currentMutex := ORTMutex new
 ]
 
 { #category : 'instance creation' }
@@ -86,6 +88,23 @@ ORTRuntime >> allocator [
 ]
 
 { #category : 'strings' }
+ORTRuntime >> cStringArrayFrom: aCollection [
+	"An association from an array of pointers to C strings, which is nil when there are none, to the byte array that holds them all. That one stays where it is, and whoever uses the pointers keeps it alive."
+
+	| content offsets pointers start |
+	aCollection ifEmpty: [ ^ nil -> nil ].
+	offsets := OrderedCollection new: aCollection size.
+	content := ByteArray streamContents: [ :stream |
+			           aCollection do: [ :each |
+					           offsets add: stream position.
+					           stream nextPutAll: (self cStringFrom: each) ] ].
+	start := content tfPointerAddress asInteger.
+	pointers := ByteArray new: offsets size * ExternalAddress wordSize.
+	offsets withIndexDo: [ :offset :index | pointers uint64AtOffset: index - 1 * ExternalAddress wordSize put: start + offset ].
+	^ pointers -> content
+]
+
+{ #category : 'strings' }
 ORTRuntime >> cStringFrom: aString [
 
 	| bytes |
@@ -103,6 +122,20 @@ ORTRuntime >> call: aName with: arguments [
 			  table call: aName with: arguments ]
 ]
 
+{ #category : 'calling' }
+ORTRuntime >> complete: aBlock [
+	"Evaluate the block to its end, also when somebody terminates this process meanwhile: Pharo lets an unwind block that began go to its end. So what the library gives always gets an owner, and nothing stays half changed. An error of the block is signaled after it.
+	Whoever terminates this process waits for the block, so it must be short. It must not return from its method."
+
+	| answer failure |
+	[ ] ensure: [
+			[ answer := aBlock value ]
+				on: Error
+				do: [ :error | failure := error ] ].
+	failure ifNotNil: [ failure signal ].
+	^ answer
+]
+
 { #category : 'values' }
 ORTRuntime >> countItemsOf: anAddress [
 	"How many values a native sequence or map holds. A map holds two: its keys and its values."
@@ -115,7 +148,7 @@ ORTRuntime >> countItemsOf: anAddress [
 
 { #category : 'calling' }
 ORTRuntime >> critical: aBlock [
-	"Evaluate the block while no other process makes a native call, closes a tensor or closes a session."
+	"Evaluate the block while no other process makes a native call, closes a tensor or closes a session. It must be short, because the process of the user interface may wait for it: change native memory into Pharo objects outside of it."
 
 	^ mutex critical: aBlock
 ]
@@ -130,7 +163,8 @@ ORTRuntime >> environment [
 ORTRuntime >> initialize [
 
 	super initialize.
-	mutex := Mutex new.
+	mutex := ORTMutex new.
+	runQueue := ORTRunQueue on: self.
 	workingSession := Smalltalk session
 ]
 
@@ -181,18 +215,19 @@ ORTRuntime >> makeValue: aKind from: addresses [
 ]
 
 { #category : 'ownership' }
-ORTRuntime >> own: anAddress releasedBy: aName named: aString for: anObject [
-	"A handle on a native object, which is released when the handle is, or when its owner is garbage collected."
+ORTRuntime >> own: aCreation releasedBy: aName named: aString for: anObject [
+	"A handle on the native object whose address the block answers. The object is released when the handle is, or when its owner is garbage collected."
 
-	| handle |
-	handle := ORTHandle new
-		          runtime: self
-		          address: anAddress
-		          releaser: aName
-		          description: aString;
-		          yourself.
-	FinalizationRegistry default add: anObject finalizer: handle.
-	^ handle
+	^ self complete: [
+			  | handle |
+			  handle := ORTHandle new
+				            runtime: self
+				            address: aCreation value
+				            releaser: aName
+				            description: aString;
+				            yourself.
+			  handle releaseAfter: anObject.
+			  handle ]
 ]
 
 { #category : 'strings' }
@@ -214,6 +249,13 @@ ORTRuntime >> pointersTo: addresses [
 	pointers := ByteArray new: addresses size * ExternalAddress wordSize.
 	addresses withIndexDo: [ :address :index | pointers pointerAt: index - 1 * ExternalAddress wordSize + 1 put: address ].
 	^ pointers
+]
+
+{ #category : 'accessing' }
+ORTRuntime >> runQueue [
+	"Where the runs of #runAsync: and #evaluateAsync: wait for their turn."
+
+	^ runQueue
 ]
 
 { #category : 'calling' }
@@ -248,16 +290,16 @@ ORTRuntime >> startOn: aLibrary [
 ORTRuntime >> stringFrom: aBlock [
 	"The string that a call allocates, copied and freed. Nil when there is none."
 
-	^ self critical: [
-			  | address |
-			  address := self addressFrom: aBlock.
-			  address isNull
-				  ifTrue: [ nil ]
-				  ifFalse: [
-						  [ ORTInvalidStringError decodeCString: address ] ensure: [
-								  self call: 'AllocatorFree' with: {
-										  allocator.
-										  address } ] ] ]
+	| address |
+	^ [
+		  self complete: [ address := self addressFrom: aBlock ].
+		  address isNull
+			  ifTrue: [ nil ]
+			  ifFalse: [ ORTInvalidStringError decodeCString: address ] ] ensure: [
+			  (address isNil or: [ address isNull ]) ifFalse: [
+					  self call: 'AllocatorFree' with: {
+							  allocator.
+							  address } ] ]
 ]
 
 { #category : 'accessing' }
@@ -275,12 +317,12 @@ ORTRuntime >> table: aFunctionTable [
 
 { #category : 'calling' }
 ORTRuntime >> use: aCreation releasedBy: aName during: aBlock [
-	"Evaluate the block with the address of an object that lives only as long."
+	"Evaluate the block with the address of an object that lives only as long. Nobody else knows the object, so other processes can make native calls meanwhile."
 
-	^ self critical: [
-			  | address |
-			  address := self addressFrom: aCreation.
-			  [ aBlock value: address ] ensure: [ self call: aName with: { address } ] ]
+	| address |
+	^ [
+		  self complete: [ address := self addressFrom: aCreation ].
+		  aBlock value: address ] ensure: [ address ifNotNil: [ self call: aName with: { address } ] ]
 ]
 
 { #category : 'values' }
@@ -299,18 +341,11 @@ ORTRuntime >> version [
 
 { #category : 'strings' }
 ORTRuntime >> withCStrings: aCollection do: aBlock [
-	"Evaluate the block with an array of pointers to C strings, all copied into one byte array. Nil when there are no strings.
-	That array stays where it is, and alive, until I return."
+	"Evaluate the block with an array of pointers to C strings, which are alive until I return. Nil when there are no strings."
 
-	| content offsets pointers start |
-	aCollection ifEmpty: [ ^ aBlock value: nil ].
-	offsets := OrderedCollection new: aCollection size.
-	content := ByteArray streamContents: [ :stream |
-			           aCollection do: [ :each |
-					           offsets add: stream position.
-					           stream nextPutAll: (self cStringFrom: each) ] ].
-	start := content tfPointerAddress asInteger.
-	pointers := ByteArray new: offsets size * ExternalAddress wordSize.
-	offsets withIndexDo: [ :offset :index | pointers uint64AtOffset: index - 1 * ExternalAddress wordSize put: start + offset ].
-	^ aBlock value: pointers
+	| strings answer |
+	strings := self cStringArrayFrom: aCollection.
+	answer := aBlock value: strings key.
+	strings value: nil.
+	^ answer
 ]

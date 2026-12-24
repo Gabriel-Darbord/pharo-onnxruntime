@@ -3,9 +3,11 @@ I own one object of ONNX Runtime and release it once. After that, and after the 
 
 An object that nobody closes does not leak: I am its finalizer, and release the native object when the garbage collector finds that nobody uses its owner.
 
-Example, how a tensor keeps its OrtValue:
+Who uses the native object while other processes make native calls holds me: a run that goes on while the image works, or a process that reads a large value. When I am released during that time, I am closed at once for everybody, but the native object lives until the last of them lets go of me.
 
-	handle := ORTRuntime current own: anAddress releasedBy: 'ReleaseValue' named: 'tensor' for: aTensor.
+Example, how a tensor keeps its OrtValue. The block makes the native object and answers its address:
+
+	handle := ORTRuntime current own: [ self createNativeTensor ] releasedBy: 'ReleaseValue' named: 'tensor' for: aTensor.
 	handle address.
 	handle release
 
@@ -14,6 +16,8 @@ Instance variables:
 - address: where the object is, or nil once released
 - releaser: the name of the function that releases it
 - description: what my owner is, for the messages of my errors
+- holds: how many runs and readers use the object now
+- deferred: the address to release after the last of them, or nil
 "
 Class {
 	#name : 'ORTHandle',
@@ -22,7 +26,9 @@ Class {
 		'runtime',
 		'address',
 		'releaser',
-		'description'
+		'description',
+		'holds',
+		'deferred'
 	],
 	#category : 'ONNXRuntime-Native',
 	#package : 'ONNXRuntime',
@@ -39,11 +45,44 @@ ORTHandle >> address [
 	^ address
 ]
 
+{ #category : 'initialization' }
+ORTHandle >> description: aString [
+
+	description := aString
+]
+
 { #category : 'finalization' }
 ORTHandle >> finalize [
 	"My owner was garbage collected, perhaps after it was closed."
 
 	self releaseIfOpen
+]
+
+{ #category : 'holding' }
+ORTHandle >> hold [
+	"Keep the native object alive until #letGo, also when I am released before. Answer its address. The caller holds the mutex of the runtime, and lets go even when it is terminated."
+
+	| held |
+	held := self address.
+	holds := holds + 1.
+	^ held
+]
+
+{ #category : 'holding' }
+ORTHandle >> holdDuring: aBlock [
+	"Evaluate the block with my address and my runtime. Other processes can make native calls meanwhile, and release me: then the native object lives until the block returns."
+
+	| held |
+	^ [
+		  runtime complete: [ runtime critical: [ held := self hold ] ].
+		  aBlock value: held value: runtime ] ensure: [ held ifNotNil: [ self letGo ] ]
+]
+
+{ #category : 'initialization' }
+ORTHandle >> initialize [
+
+	super initialize.
+	holds := 0
 ]
 
 { #category : 'testing' }
@@ -52,15 +91,39 @@ ORTHandle >> isOpen [
 	^ address isNotNil and: [ runtime isValid ]
 ]
 
+{ #category : 'holding' }
+ORTHandle >> letGo [
+	"One of those that held me needs me no more. The last one releases what was released in the meantime. After the image was started again, there is nothing left to release."
+
+	runtime complete: [
+			runtime critical: [
+					| released |
+					holds := holds - 1.
+					(holds = 0 and: [ deferred isNotNil ]) ifTrue: [
+							released := deferred.
+							deferred := nil.
+							runtime isValid ifTrue: [ runtime call: releaser with: { released } ] ] ] ]
+]
+
 { #category : 'releasing' }
 ORTHandle >> release [
-	"Release the native object. The second time is an error, as any other use."
+	"Release the native object, or leave that to the last one that holds it. The second time is an error, as any other use."
 
-	runtime critical: [
-			| released |
-			released := self address.
-			address := nil.
-			runtime call: releaser with: { released } ]
+	runtime complete: [
+			runtime critical: [
+					| released |
+					released := self address.
+					address := nil.
+					holds = 0
+						ifTrue: [ runtime call: releaser with: { released } ]
+						ifFalse: [ deferred := released ] ] ]
+]
+
+{ #category : 'finalization' }
+ORTHandle >> releaseAfter: anObject [
+	"This object owns me from now on: once it is garbage collected, I release the native object. When I am registered twice, the second time does nothing."
+
+	ORTMutex insist: [ FinalizationRegistry default add: anObject finalizer: self ]
 ]
 
 { #category : 'releasing' }

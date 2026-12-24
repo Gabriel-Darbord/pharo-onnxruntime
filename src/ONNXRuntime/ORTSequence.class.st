@@ -118,15 +118,6 @@ ORTSequence class >> withAll: aCollection in: aRuntime [
 		  yourself
 ]
 
-{ #category : 'initialization' }
-ORTSequence >> address: anAddress of: aRuntime type: aSequenceType [
-	"Take a native sequence of this type."
-
-	valueType := aSequenceType.
-	size := aRuntime countItemsOf: anAddress.
-	self own: anAddress of: aRuntime
-]
-
 { #category : 'converting' }
 ORTSequence >> asPharoValue [
 
@@ -139,10 +130,11 @@ ORTSequence >> at: anIndex [
 
 	(anIndex isInteger and: [ anIndex between: 1 and: size ]) ifFalse: [ self errorSubscriptBounds: anIndex ].
 	^ self withAddress: [ :address :runtime |
-			  ORTValue
-				  onAddress: (runtime addressFrom: [ :out | runtime itemAt: anIndex - 1 of: address to: out ])
-				  of: runtime
-				  declaredAs: valueType itemType ]
+			  runtime complete: [
+					  ORTValue
+						  onAddress: (runtime addressFrom: [ :out | runtime itemAt: anIndex - 1 of: address to: out ])
+						  of: runtime
+						  declaredAs: valueType itemType ] ]
 ]
 
 { #category : 'accessing' }
@@ -181,7 +173,7 @@ ORTSequence >> items: aCollection in: aRuntime [
 			| addresses |
 			addresses := OrderedCollection new: size.
 			aCollection withIndexDo: [ :each :index | ORTError atItem: index during: [ addresses add: (each addressFor: aRuntime) ] ].
-			self own: (aRuntime makeValue: 'ONNX_TYPE_SEQUENCE' from: addresses) of: aRuntime ]
+			self own: [ aRuntime makeValue: 'ONNX_TYPE_SEQUENCE' from: addresses ] of: aRuntime ]
 ]
 
 { #category : 'private' }
@@ -204,6 +196,15 @@ ORTSequence >> size [
 	"How many values I hold."
 
 	^ size
+]
+
+{ #category : 'initialization' }
+ORTSequence >> take: aHandle type: aSequenceType [
+	"Take a native sequence of this type."
+
+	valueType := aSequenceType.
+	size := aHandle runtime countItemsOf: aHandle address.
+	self take: aHandle
 ]
 
 { #category : 'accessing' }

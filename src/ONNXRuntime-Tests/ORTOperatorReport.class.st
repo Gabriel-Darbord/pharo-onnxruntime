@@ -53,13 +53,6 @@ ORTOperatorReport >> different [
 ]
 
 { #category : 'accessing' }
-ORTOperatorReport >> failing [
-	"The cases that the runtime itself refuses, from Python too."
-
-	^ cases select: [ :each | each pythonError isNotNil ]
-]
-
-{ #category : 'accessing' }
 ORTOperatorReport >> limited [
 	"The cases with an input that the C API cannot make. They count as nothing else."
 
@@ -114,8 +107,12 @@ ORTOperatorReport >> markdown [
 				  titled: 'The runtime gives something else than ONNX expects'
 				  describedBy: [ :each | '; ' join: each unexpected ]
 				  on: stream;
-				  list: self failing
-				  titled: 'The runtime refuses the case'
+				  list: (self refusedAt: 'open')
+				  titled: 'The runtime refuses to open the model'
+				  describedBy: [ :each | each pythonError at: 'message' ]
+				  on: stream;
+				  list: (self refusedAt: 'run')
+				  titled: 'The runtime opens the model, and its run fails'
 				  describedBy: [ :each | each pythonError at: 'message' ]
 				  on: stream ]
 ]
@@ -127,14 +124,29 @@ ORTOperatorReport >> nested [
 	^ cases reject: [ :each | each isDense ]
 ]
 
+{ #category : 'accessing' }
+ORTOperatorReport >> reachedWith: aSelector [
+	"The cases for which ONNX Runtime ran the model with this message, whatever it gave."
+
+	^ cases select: [ :each | each reached includes: aSelector ]
+]
+
+{ #category : 'accessing' }
+ORTOperatorReport >> refusedAt: aString [
+	"The ones that it refuses when it opens the model, or when it runs it. Only the second ones say something about a run."
+
+	^ cases select: [ :each | each isRefusedAt: aString ]
+]
+
 { #category : 'private' }
 ORTOperatorReport >> rowsFor: someCases [
-	"Each case is in one of the last four rows."
+	"Each case is in one of these rows."
 
 	^ {
 		  ('... that give what ONNX expects' -> (someCases select: [ :each | each isAsExpected ])).
 		  ('... that give something else than ONNX expects' -> (someCases intersection: self unexpected)).
-		  ('... that the runtime refuses' -> (someCases intersection: self failing)).
+		  ('... whose model the runtime refuses to open' -> (someCases intersection: (self refusedAt: 'open'))).
+		  ('... whose run fails in the runtime' -> (someCases intersection: (self refusedAt: 'run'))).
 		  ('... with an input that the C API cannot make' -> (someCases intersection: self limited)) }
 ]
 
@@ -176,9 +188,12 @@ ORTOperatorReport >> summaryOn: aStream [
 				nextPutAll: line;
 				lf ].
 	{
-		('All, each one compared with Python' -> cases).
+		('All, each one compared with Python in both ways' -> cases).
 		('Only dense tensors' -> dense) } , (self rowsFor: dense) , { ('Sequences and optional values' -> self nested) }
-	, (self rowsFor: self nested) , { ('**Pharo and Python differ**' -> self different) } do: [ :each |
+	, (self rowsFor: self nested) , {
+		('Run with `run:`' -> (self reachedWith: #run:)).
+		('Run with `runAsync:`' -> (self reachedWith: #runAsync:)).
+		('**Pharo and Python differ**' -> self different) } do: [ :each |
 			aStream
 				nextPutAll: ('| {1} | {2} |' format: {
 								 each key.

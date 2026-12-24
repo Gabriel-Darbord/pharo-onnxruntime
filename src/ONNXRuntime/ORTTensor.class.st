@@ -195,15 +195,6 @@ ORTTensor class >> shapeOf: anObject to: aStream [
 	anObject ifNotEmpty: [ self shapeOf: anObject first to: aStream ]
 ]
 
-{ #category : 'initialization' }
-ORTTensor >> address: anAddress of: aRuntime type: aTensorType [
-	"Take a native tensor of this type and shape."
-
-	type := aTensorType elementType.
-	shape := aTensorType shape.
-	self own: anAddress of: aRuntime
-]
-
 { #category : 'private' }
 ORTTensor >> allocateIn: aRuntime [
 
@@ -278,6 +269,15 @@ ORTTensor >> size [
 	^ self valueType size
 ]
 
+{ #category : 'initialization' }
+ORTTensor >> take: aHandle type: aTensorType [
+	"Take a native tensor of this type and shape."
+
+	type := aTensorType elementType.
+	shape := aTensorType shape.
+	self take: aHandle
+]
+
 { #category : 'accessing' }
 ORTTensor >> type [
 	"The name of the type of my elements, such as #float."
@@ -291,11 +291,8 @@ ORTTensor >> type: anElementType shape: aShape content: anObject in: aRuntime [
 
 	type := anElementType.
 	shape := Array withAll: aShape.
-	aRuntime critical: [
-			| address |
-			address := self allocateIn: aRuntime.
-			[ type fill: address with: anObject of: aRuntime ] ifCurtailed: [ aRuntime call: 'ReleaseValue' with: { address } ].
-			self own: address of: aRuntime ]
+	self own: [ self allocateIn: aRuntime ] of: aRuntime.
+	[ type fill: handle address with: anObject of: aRuntime ] ifCurtailed: [ self closeIfOpen ]
 ]
 
 { #category : 'accessing' }

@@ -1,5 +1,5 @@
 "
-I am one operator test case of ONNX, as scripts/operator_cases.py writes it: a model, its inputs, and what the official Python binding gave for them. I run the model from Pharo and say how the result differs from the one of Python. A sequence, a map and an optional value are compared down to each tensor that they hold.
+I am one operator test case of ONNX, as scripts/operator_cases.py writes it: a model, its inputs, and what the official Python binding gave for them. I run the model from Pharo in two ways, with #run: and with #runAsync:, and say how each result differs from the one of Python. A sequence, a map and an optional value are compared down to each tensor that they hold.
 
 Example:
 
@@ -13,6 +13,8 @@ Instance variables:
 - content: the content of tensors.bin, the elements of my tensors
 - differences: strings, filled by #check
 - limitation: what the C API cannot make, filled by #check, or nil
+- way: the message that runs the model now
+- reached: the ways in which ONNX Runtime got as far as running the model, filled by #check
 "
 Class {
 	#name : 'ORTOperatorCase',
@@ -22,7 +24,9 @@ Class {
 		'description',
 		'content',
 		'differences',
-		'limitation'
+		'limitation',
+		'way',
+		'reached'
 	],
 	#category : 'ONNXRuntime-Tests-Operators',
 	#package : 'ONNXRuntime-Tests',
@@ -47,9 +51,18 @@ ORTOperatorCase >> bytesOf: aDictionary [
 
 { #category : 'checking' }
 ORTOperatorCase >> check [
-	"Run the model as Python did."
+	"Run the model as Python did, in both ways. Each one has a session of its own: some operators take random numbers, and go on with the next ones in the next run."
 
-	[ (ORTSession onBytes: self model options: self options) closeAfter: [ :session | self checkRunOf: session ] ]
+	self
+		check: #run: with: [ :session :inputs :names | session run: inputs outputs: names ];
+		check: #runAsync: with: [ :session :inputs :names | (session runAsync: inputs outputs: names) wait ]
+]
+
+{ #category : 'checking' }
+ORTOperatorCase >> check: aSelector with: aBlock [
+
+	way := aSelector.
+	[ (ORTSession onBytes: self model options: self options) closeAfter: [ :session | self checkRunOf: session with: aBlock ] ]
 		on: ORTStatusError
 		do: [ :error | self checkError: error ]
 ]
@@ -59,6 +72,7 @@ ORTOperatorCase >> checkError: anError [
 	"Python must have failed at the same step, for the same reason."
 
 	| expected |
+	anError function = 'Run' ifTrue: [ reached add: way ].
 	expected := self pythonError.
 	expected ifNil: [ ^ self differ: 'only Pharo fails: ' , anError messageText ].
 	self
@@ -94,7 +108,7 @@ ORTOperatorCase >> checkOutputs: aDictionary [
 ]
 
 { #category : 'checking' }
-ORTOperatorCase >> checkRunOf: aSession [
+ORTOperatorCase >> checkRunOf: aSession with: aBlock [
 
 	| inputs results |
 	inputs := OrderedDictionary new.
@@ -102,8 +116,9 @@ ORTOperatorCase >> checkRunOf: aSession [
 		           (description at: 'inputs') do: [ :each |
 				           inputs at: (each at: 'name') put: (self valueFrom: each for: aSession).
 				           self checkValue: (inputs at: (each at: 'name')) from: each ].
-		           aSession run: inputs outputs: ((description at: 'expected') collect: [ :each | each at: 'name' ]) ] ensure: [
-		           inputs do: [ :each | each close ] ].
+		           aBlock value: aSession value: inputs value: ((description at: 'expected') collect: [ :each | each at: 'name' ]) ]
+		           ensure: [ inputs do: [ :each | each close ] ].
+	reached add: way.
 	self pythonError ifNotNil: [ :error | self differ: 'only Python fails: ' , (error at: 'message') ].
 	[ self checkOutputs: results ] ensure: [ results do: [ :each | each close ] ]
 ]
@@ -178,8 +193,13 @@ ORTOperatorCase >> compare: anObject with: expected as: aString [
 
 { #category : 'private' }
 ORTOperatorCase >> differ: aString [
+	"What differs in both ways is there once."
 
-	differences add: aString
+	way = #run: ifTrue: [ ^ differences add: aString ].
+	(differences includes: aString) ifFalse: [
+			differences add: ('with #{1}, {2}' format: {
+						 way.
+						 aString }) ]
 ]
 
 { #category : 'accessing' }
@@ -207,7 +227,8 @@ ORTOperatorCase >> elementsOf: aDictionary [
 ORTOperatorCase >> initialize [
 
 	super initialize.
-	differences := OrderedCollection new
+	differences := OrderedCollection new.
+	reached := OrderedCollection new
 ]
 
 { #category : 'testing' }
@@ -222,6 +243,13 @@ ORTOperatorCase >> isDense [
 	"Whether all my values are dense tensors."
 
 	^ self nested isNil
+]
+
+{ #category : 'testing' }
+ORTOperatorCase >> isRefusedAt: aString [
+	"Whether the runtime refuses me at this step, 'open' or 'run', from Python too."
+
+	^ self pythonError isNotNil and: [ (self pythonError at: 'step') = aString ]
 ]
 
 { #category : 'private' }
@@ -302,6 +330,13 @@ ORTOperatorCase >> pythonError [
 	"A dictionary with the step, the code and the message, or nil when Python ran the model."
 
 	^ (description at: 'python') at: 'error' ifAbsent: [ nil ]
+]
+
+{ #category : 'accessing' }
+ORTOperatorCase >> reached [
+	"The messages, #run: and #runAsync:, with which ONNX Runtime got as far as running my model. Its run can have failed."
+
+	^ reached
 ]
 
 { #category : 'private' }

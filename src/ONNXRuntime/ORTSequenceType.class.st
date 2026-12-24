@@ -107,10 +107,10 @@ ORTSequenceType >> valueFrom: anObject in: aRuntime [
 ]
 
 { #category : 'converting' }
-ORTSequenceType >> valueOnAddress: anAddress of: aRuntime [
+ORTSequenceType >> valueOn: aHandle [
 
 	self checkSupported.
 	^ ORTSequence new
-		  address: anAddress of: aRuntime type: self;
+		  take: aHandle type: self;
 		  yourself
 ]

@@ -58,13 +58,18 @@ ORTFunctionTable >> addressOf: aName [
 ORTFunctionTable >> call: aName with: arguments [
 	"Call a function and answer what it returns: a number, an address or nil. A status is checked and never answered."
 
-	| entry result |
+	| entry |
 	entry := self entryNamed: aName.
-	result := TFSameThreadRunner uniqueInstance
-		          invokeFunction: (functions at: aName ifAbsentPut: [ self functionFor: entry ])
-		          withArguments: (entry marshall: arguments).
-	entry returnsStatus ifFalse: [ ^ result ].
-	result isNull ifFalse: [ self signalStatus: result from: aName ].
+	^ self
+		  check: (TFSameThreadRunner uniqueInstance invokeFunction: (self functionOf: entry) withArguments: (entry marshall: arguments))
+		  from: entry
+]
+
+{ #category : 'private' }
+ORTFunctionTable >> check: aResult from: anEntry [
+
+	anEntry returnsStatus ifFalse: [ ^ aResult ].
+	aResult isNull ifFalse: [ self signalStatus: aResult from: anEntry name ].
 	^ nil
 ]
 
@@ -80,10 +85,33 @@ ORTFunctionTable >> entryNamed: aName [
 	^ entries at: aName ifAbsent: [ ORTError signal: 'The C API has no function named ' , aName ]
 ]
 
+{ #category : 'calling' }
+ORTFunctionTable >> finish: aPendingCall [
+	"What #call:with: answers, for a call that returned."
+
+	^ self check: aPendingCall readResult from: (self entryNamed: aPendingCall name)
+]
+
 { #category : 'private' }
 ORTFunctionTable >> functionFor: anEntry [
+	"The FFI prepares the function here, and not at its first call, which could happen in two processes."
 
-	^ TFExternalFunction fromAddress: (self addressOf: anEntry name) definition: anEntry definition
+	^ (TFExternalFunction fromAddress: (self addressOf: anEntry name) definition: anEntry definition)
+		  validate;
+		  yourself
+]
+
+{ #category : 'private' }
+ORTFunctionTable >> functionOf: anEntry [
+	"A process can add a function while another one looks for its own. So the dictionary is never changed: a new one takes its place."
+
+	^ functions at: anEntry name ifAbsent: [
+			  | function |
+			  function := self functionFor: anEntry.
+			  functions := functions copy
+				               at: anEntry name put: function;
+				               yourself.
+			  function ]
 ]
 
 { #category : 'private' }
@@ -95,6 +123,21 @@ ORTFunctionTable >> messageOf: aStatus [
 	^ [ ORTInvalidStringError decode: bytes ]
 		  on: ORTInvalidStringError
 		  do: [ :error | bytes asString ]
+]
+
+{ #category : 'calling' }
+ORTFunctionTable >> pendingCall: aName with: arguments in: aWorker [
+	"The same call in the thread of a TFWorker. It is ready, and does not start by itself."
+
+	| entry |
+	entry := self entryNamed: aName.
+	^ ORTPendingCall new
+		  name: aName
+		  function: (self functionOf: entry)
+		  arguments: arguments
+		  marshalled: (entry marshall: arguments)
+		  worker: aWorker;
+		  yourself
 ]
 
 { #category : 'private' }

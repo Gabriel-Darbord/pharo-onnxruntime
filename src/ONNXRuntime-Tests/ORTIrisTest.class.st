@@ -40,6 +40,26 @@ ORTIrisTest >> testExample [
 ]
 
 { #category : 'tests' }
+ORTIrisTest >> testGuessFollowsTheLastFlower [
+	"Whatever came between, the last thing that is told is the species of the last flower, and it is told once."
+
+	| told done guess |
+	self needLibrary.
+	told := OrderedCollection new.
+	done := Semaphore new.
+	guess := ORTIrisGuess do: [ :species |
+			         told add: species.
+			         species = 'virginica' ifTrue: [ done signal ] ].
+	[
+		20 timesRepeat: [ guess flower: #( 5.1 3.5 1.4 0.2 ) ].
+		self assert: ((guess flower: #( 6.7 3.0 5.2 2.3 )) wait at: 'label') equals: #( 'virginica' ).
+		done wait.
+		10 milliSeconds wait.
+		self assert: told last equals: 'virginica'.
+		self assert: (told occurrencesOf: 'virginica') equals: 1 ] ensure: [ guess close ]
+]
+
+{ #category : 'tests' }
 ORTIrisTest >> testModelIsTheFileOfTheRepository [
 
 	{

@@ -61,6 +61,21 @@ gives the name of each probability. This works too:
 	"0.978097140789032"
 ```
 
+A long run does not have to stop the image. `evaluateAsync:` answers at once, the
+windows go on, and you can cancel the run when its answer is no longer useful:
+
+```smalltalk
+| session run |
+session := ORTSession onBytes: ORTIris model.
+run := session evaluateAsync: { 'flowers' -> #( #( 5.1 3.5 1.4 0.2 ) ) }.
+(run waitAtMost: 1 second ifTimedOut: [ run cancel. nil ])
+	ifNotNil: [ :results | results at: 'label' ].	"#('setosa')"
+```
+
+[Runs in the background](docs/background-runs.md) says who owns what, and how long
+a cancel takes. `ORTIrisGuess` classifies a flower whose measures change, and gives
+up each answer that comes too late.
+
 With a model of your own, use `ORTSession onFile: 'model.onnx' do: [ … ]`. A
 session says what its model needs and what it answers:
 
@@ -76,7 +91,9 @@ ORTSession onBytes: ORTIris model do: [ :session |
   custom operator.
 - Inputs and outputs are dense tensors, sequences, maps and optional values. A
   sparse tensor signals an error that names its type.
-- A run blocks the whole image until it ends.
+- `evaluate:` and `run:` stop the whole image until the run ends. In the background,
+  the runs are made one after the other. A cancel waits for the end of the operator
+  that ONNX Runtime computes at that moment.
 
 [Limits](docs/limits.md) gives the details.
 
@@ -91,12 +108,17 @@ ORTSession onBytes: ORTIris model do: [ :session |
   compares ways to complete Pharo code. It asks language models through a separate
   server.
 
+They compute with other engines. None of them runs a model through ONNX Runtime, or
+cancels such a run.
+
 ## Documentation
 
 - [Finding the library](docs/library.md): where it is looked for, the download,
   the errors, and the usage events that are turned off.
 - [Sessions](docs/sessions.md): open a model, read what it declares, run it, and
   its options. With an example that uses DataFrame.
+- [Runs in the background](docs/background-runs.md): let the image work during a
+  run, wait for it, cancel it, and what happens when the image is saved.
 - [Tensors](docs/tensors.md): from and to arrays, and every element type.
 - [Sequences, maps and optional values](docs/sequences-and-maps.md): the
   probabilities of a classifier by name, and what is absent, empty or left out.

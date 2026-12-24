@@ -1,10 +1,21 @@
 # Limits
 
-## A run blocks the image
+## `evaluate:` and `run:` stop the image
 
-The call is made in the thread of the VM. Until the run ends, no other process of
-the image works and the windows do not answer. ONNX Runtime itself can use several
-threads for the run. There is no way to stop a run from Pharo.
+They call ONNX Runtime in the thread of the VM. Until the run ends, no other process
+of the image works and the windows do not answer. ONNX Runtime itself can use several
+threads for the run. Nothing in Pharo can stop such a run.
+
+[Runs in the background](background-runs.md) do not have this limit. They have
+others:
+
+- One run works at a time. The others wait in a queue, and a full queue refuses the
+  next one.
+- A cancel, a save of the image and its end wait until ONNX Runtime has finished the
+  operator that it computes. When a model spends a long time in one operator, this
+  takes as long.
+- Opening a session still stops the image.
+- A wait that ends because its time is over does not stop the run.
 
 ## What is not covered
 

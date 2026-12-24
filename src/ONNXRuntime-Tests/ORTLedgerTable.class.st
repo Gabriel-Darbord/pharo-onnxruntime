@@ -1,5 +1,5 @@
 "
-I am a function table that writes down each native object that the library gives, and strikes it out when it is released. What is left was not released. I also count the releases made by another process than the one that I watch: the one that finalizes forgotten objects is another one, so nobody can take its work for a good cleanup.
+I am a function table that writes down each native object that the library gives, and strikes it out when it is released. What is left was not released. I also count the releases made by another process than the one that I watch and the one of the run queue: the one that finalizes forgotten objects is another one, so nobody can take its work for a good cleanup.
 
 I can make one call fail, to check what is released when something goes wrong halfway.
 
@@ -39,11 +39,11 @@ ORTLedgerTable class >> releasers [
 
 	^ Dictionary newFromPairs:
 		  #( 'CreateTensorAsOrtValue' 'ReleaseValue' 'CreateValue' 'ReleaseValue' 'GetValue' 'ReleaseValue' 'Run' 'ReleaseValue'
-		     'GetTypeInfo' 'ReleaseTypeInfo' 'GetMapValueType' 'ReleaseTypeInfo' 'GetSequenceElementType' 'ReleaseTypeInfo'
-		     'GetOptionalContainedTypeInfo' 'ReleaseTypeInfo' 'SessionGetInputTypeInfo' 'ReleaseTypeInfo' 'SessionGetOutputTypeInfo'
-		     'ReleaseTypeInfo' 'SessionGetOverridableInitializerTypeInfo' 'ReleaseTypeInfo' 'GetTensorTypeAndShape'
-		     'ReleaseTensorTypeAndShapeInfo' 'CreateSessionOptions' 'ReleaseSessionOptions' 'CreateSession' 'ReleaseSession'
-		     'CreateSessionFromArray' 'ReleaseSession' )
+		     'CreateRunOptions' 'ReleaseRunOptions' 'GetTypeInfo' 'ReleaseTypeInfo' 'GetMapValueType' 'ReleaseTypeInfo'
+		     'GetSequenceElementType' 'ReleaseTypeInfo' 'GetOptionalContainedTypeInfo' 'ReleaseTypeInfo' 'SessionGetInputTypeInfo'
+		     'ReleaseTypeInfo' 'SessionGetOutputTypeInfo' 'ReleaseTypeInfo' 'SessionGetOverridableInitializerTypeInfo'
+		     'ReleaseTypeInfo' 'GetTensorTypeAndShape' 'ReleaseTensorTypeAndShapeInfo' 'CreateSessionOptions' 'ReleaseSessionOptions'
+		     'CreateSession' 'ReleaseSession' 'CreateSessionFromArray' 'ReleaseSession' )
 ]
 
 { #category : 'counting' }
@@ -64,13 +64,7 @@ ORTLedgerTable >> call: aName with: arguments [
 			^ super call: aName with: arguments ].
 	self failIfAskedIn: aName.
 	result := super call: aName with: arguments.
-	(self class releasers includesKey: aName) ifTrue: [
-			| count |
-			count := aName = 'Run'
-				         ifTrue: [ arguments at: arguments size - 1 ]
-				         ifFalse: [ 1 ].
-			1 to: count do: [ :index |
-			self noteObjectAt: (arguments last pointerAt: index - 1 * ExternalAddress wordSize + 1) asInteger from: aName ] ].
+	self noteResultsOf: aName in: arguments.
 	^ result
 ]
 
@@ -97,6 +91,16 @@ ORTLedgerTable >> failIfAskedIn: aName [
 ORTLedgerTable >> failingCall: anInteger [
 
 	failingCall := anInteger
+]
+
+{ #category : 'calling' }
+ORTLedgerTable >> finish: aPendingCall [
+
+	| arguments result |
+	arguments := aPendingCall arguments.
+	result := super finish: aPendingCall.
+	self noteResultsOf: aPendingCall name in: arguments.
+	^ result
 ]
 
 { #category : 'initialization' }
@@ -128,8 +132,29 @@ ORTLedgerTable >> noteObjectAt: anInteger from: aName [
 ORTLedgerTable >> noteReleaseOf: anInteger by: aName [
 
 	aName = 'ReleaseStatus' ifTrue: [ ^ self ].
-	Processor activeProcess == watchedProcess ifFalse: [ releasesElsewhere := releasesElsewhere + 1 ].
+	(Processor activeProcess == watchedProcess or: [ Processor activeProcess name = 'ONNX Runtime runs' ]) ifFalse: [
+		releasesElsewhere := releasesElsewhere + 1 ].
 	live removeKey: anInteger ifAbsent: [ wrongReleases add: aName ]
+]
+
+{ #category : 'private' }
+ORTLedgerTable >> noteResultsOf: aName in: arguments [
+	"The function wrote the addresses where its last argument points: a run as many as it has outputs, and the others one."
+
+	| count |
+	(self class releasers includesKey: aName) ifFalse: [ ^ self ].
+	count := aName = 'Run'
+		         ifTrue: [ arguments at: arguments size - 1 ]
+		         ifFalse: [ 1 ].
+	1 to: count do: [ :index |
+	self noteObjectAt: (arguments last pointerAt: index - 1 * ExternalAddress wordSize + 1) asInteger from: aName ]
+]
+
+{ #category : 'calling' }
+ORTLedgerTable >> pendingCall: aName with: arguments in: aWorker [
+
+	self failIfAskedIn: aName.
+	^ super pendingCall: aName with: arguments in: aWorker
 ]
 
 { #category : 'accessing' }

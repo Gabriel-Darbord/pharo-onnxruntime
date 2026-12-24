@@ -4,17 +4,21 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 
 | Cases | Number |
 | --- | --- |
-| All, each one compared with Python | 1884 |
+| All, each one compared with Python in both ways | 1884 |
 | Only dense tensors | 1855 |
 | ... that give what ONNX expects | 1696 |
 | ... that give something else than ONNX expects | 47 |
-| ... that the runtime refuses | 112 |
+| ... whose model the runtime refuses to open | 109 |
+| ... whose run fails in the runtime | 3 |
 | ... with an input that the C API cannot make | 0 |
 | Sequences and optional values | 29 |
 | ... that give what ONNX expects | 22 |
 | ... that give something else than ONNX expects | 0 |
-| ... that the runtime refuses | 6 |
+| ... whose model the runtime refuses to open | 6 |
+| ... whose run fails in the runtime | 0 |
 | ... with an input that the C API cannot make | 1 |
+| Run with `run:` | 1769 |
+| Run with `runAsync:` | 1769 |
 | **Pharo and Python differ** | 0 |
 
 ## The C API cannot make an input
@@ -103,13 +107,12 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 - `test_stft`: output: Not equal to tolerance rtol=0.001, atol=1e-07; Mismatched elements: 15 / 270 (5.56%)
 - `test_stft_with_window`: output: Not equal to tolerance rtol=0.001, atol=1e-07; Mismatched elements: 15 / 270 (5.56%)
 
-## The runtime refuses the case
+## The runtime refuses to open the model
 
 - `test_adagrad`: Fatal error: ai.onnx.preview.training:Adagrad(-1) is not a registered function/op
 - `test_adagrad_multiple`: Fatal error: ai.onnx.preview.training:Adagrad(-1) is not a registered function/op
 - `test_adam`: Fatal error: ai.onnx.preview.training:Adam(-1) is not a registered function/op
 - `test_adam_multiple`: Fatal error: ai.onnx.preview.training:Adam(-1) is not a registered function/op
-- `test_attention_4d_diff_heads_mask4d_padded_kv`: Non-zero status code returned while running Attention node. Name:'' Status Message: onnxruntime/core/providers/cpu/llm/attention_helper.h:165 Status onnxruntime::attention_helper::ComputeOutputShap...
 - `test_attention_4d_causal_bf16`: Could not find an implementation for Expand(13) node with name ''
 - `test_attention_4d_causal_bf16_expanded`: Could not find an implementation for Mul(14) node with name ''
 - `test_attention_4d_padded_kv_bf16`: Could not find an implementation for Add(14) node with name ''
@@ -140,7 +143,6 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 - `test_castlike_FLOAT16_to_FLOAT4E2M1`: Failed to find kernel for Cast(25) (node:'' ep:'CPUExecutionProvider'). Op with name () domain () and type (Cast) kernel is not supported in CPUExecutionProvider. Encountered following errors: ( Ve...
 - `test_castlike_FLOAT16_to_FLOAT4E2M1_expanded`: Failed to find kernel for Cast(25) (node:'' ep:'CPUExecutionProvider'). Op with name () domain () and type (Cast) kernel is not supported in CPUExecutionProvider. Encountered following errors: ( Ve...
 - `test_celu_bfloat16_expanded`: Could not find an implementation for Div(14) node with name ''
-- `test_convinteger_with_padding`: Non-zero status code returned while running ConvInteger node. Name:'' Status Message: onnxruntime/core/providers/cpu/quantization/conv_integer.cc:52 virtual Status onnxruntime::ConvInteger::Compute...
 - `test_dequantizelinear`: Could not find an implementation for DequantizeLinear(28) node with name ''
 - `test_dequantizelinear_axis`: Could not find an implementation for DequantizeLinear(28) node with name ''
 - `test_dequantizelinear_e4m3fn`: Could not find an implementation for DequantizeLinear(28) node with name ''
@@ -211,7 +213,6 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 - `test_quantizelinear_float4e2m1`: Could not find an implementation for QuantizeLinear(28) node with name ''
 - `test_quantizelinear_blocked_asymmetric`: Could not find an implementation for QuantizeLinear(28) node with name ''
 - `test_quantizelinear_blocked_symmetric`: Could not find an implementation for QuantizeLinear(28) node with name ''
-- `test_reduce_max_empty_set_bool`: Non-zero status code returned while running ReduceMax node. Name:'' Status Message: ReduceMax is not defined for empty set with bool type
 - `test_simple_rnn_batchwise`: Exception during initialization: onnxruntime/core/providers/cpu/rnn/rnn.h:49 onnxruntime::RNN<float>::RNN(const OpKernelInfo &) [T = float] layout_ == 0 was false. Batchwise recurrent operations (l...
 - `test_roialign_aligned_false`: Could not find an implementation for RoiAlign(22) node with name ''
 - `test_roialign_aligned_true`: Could not find an implementation for RoiAlign(22) node with name ''
@@ -223,3 +224,9 @@ Run with ONNX Runtime 1.32.0 on Darwin arm64.
 - `test_swiglu_float16`: Failed to find kernel for Swish(24) (node:'' ep:'CPUExecutionProvider'). Kernel not found
 - `test_swiglu_float16_expanded`: Failed to find kernel for Swish(24) (node:'' ep:'CPUExecutionProvider'). Kernel not found
 - `test_top_k_uint64`: Could not find an implementation for TopK(24) node with name ''
+
+## The runtime opens the model, and its run fails
+
+- `test_attention_4d_diff_heads_mask4d_padded_kv`: Non-zero status code returned while running Attention node. Name:'' Status Message: onnxruntime/core/providers/cpu/llm/attention_helper.h:165 Status onnxruntime::attention_helper::ComputeOutputShap...
+- `test_convinteger_with_padding`: Non-zero status code returned while running ConvInteger node. Name:'' Status Message: onnxruntime/core/providers/cpu/quantization/conv_integer.cc:52 virtual Status onnxruntime::ConvInteger::Compute...
+- `test_reduce_max_empty_set_bool`: Non-zero status code returned while running ReduceMax node. Name:'' Status Message: ReduceMax is not defined for empty set with bool type

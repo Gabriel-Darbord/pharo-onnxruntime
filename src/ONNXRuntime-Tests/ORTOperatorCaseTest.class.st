@@ -270,6 +270,23 @@ ORTOperatorCaseTest >> testOtherError [
 		equals: #( 'step of the error' 'code of the error' 'message of the error' )
 ]
 
+{ #category : 'tests' }
+ORTOperatorCaseTest >> testOtherInTheBackgroundOnly [
+	"The second way is compared too: here it gets another input."
+
+	| checked |
+	checked := self
+		           caseOf: ORTTestModels sequences
+		           inputs: { (self sequenceNamed: 'tensors' from: #( #( 1 2 ) )) }
+		           outputs: { (self sequenceNamed: 'same' from: #( #( 1 2 ) )) }.
+	self assertEmpty: checked differences.
+	self assert: checked reached asArray equals: #( #run: #runAsync: ).
+	checked check: #runAsync: with: [ :session :inputs :names |
+		ORTSequence from: #( #( 1 3 ) ) type: #float do: [ :other | (session runAsync: { ('tensors' -> other) } outputs: names) wait ] ].
+	self assert: (self kindsOfDifferencesOf: checked) equals: #( 'with #runAsync' ).
+	self assert: (checked differences first includesSubstring: 'bytes of same[1]')
+]
+
 { #category : 'tests - nested values' }
 ORTOperatorCaseTest >> testOtherMap [
 
