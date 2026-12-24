@@ -37,7 +37,7 @@ Class {
 ORTValueInfo >> elementType [
 	"The ORTElementType of the tensor that I declare. The other types have none: see #valueType."
 
-	self isTensor ifFalse: [
+	(self isTensor or: [ self isSparseTensor ]) ifFalse: [
 			ORTUnsupportedTypeError signal: ('{1} has the type {2}, which is no tensor: ask for its valueType.' format: {
 						 name.
 						 self typeDescription }) ].
@@ -49,6 +49,12 @@ ORTValueInfo >> isOptional [
 	"Whether a value may be absent."
 
 	^ valueType isOptional
+]
+
+{ #category : 'testing' }
+ORTValueInfo >> isSparseTensor [
+
+	^ valueType isSparseTensor
 ]
 
 { #category : 'testing' }

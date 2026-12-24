@@ -54,6 +54,12 @@ ORTSessionOptions >> executionMode [
 ORTSessionOptions >> in: aRuntime do: aBlock [
 	"Evaluate the block with the address of native options that say what I say."
 
+	(OSEnvironment current at: 'ONNXRUNTIME_SINGLE_THREAD' ifAbsent: [ '0' ]) = '1' ifTrue: [
+			(intraOpThreads = 1 and: [ interOpThreads = 1 ]) ifFalse: [
+					^ (self copy
+						   intraOpThreads: 1;
+						   interOpThreads: 1;
+						   yourself) in: aRuntime do: aBlock ] ].
 	^ aRuntime
 		  use: [ :out | aRuntime call: 'CreateSessionOptions' with: { out } ]
 		  releasedBy: 'ReleaseSessionOptions'

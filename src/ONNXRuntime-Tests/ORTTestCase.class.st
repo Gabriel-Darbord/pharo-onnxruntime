@@ -90,6 +90,15 @@ ORTTestCase >> needRepositoryFile: aPath [
 ]
 
 { #category : 'running' }
+ORTTestCase >> referenceDirectory [
+
+	^ OSEnvironment current
+		  at: 'ONNXRUNTIME_REFERENCES'
+		  ifPresent: [ :dir | dir asFileReference ]
+		  ifAbsent: [ self skipFor: 'Run scripts/sparse_reference.py and set ONNXRUNTIME_REFERENCES' ]
+]
+
+{ #category : 'running' }
 ORTTestCase >> skipFor: aReason [
 
 	self isOnContinuousIntegration ifTrue: [ self fail: aReason ].
