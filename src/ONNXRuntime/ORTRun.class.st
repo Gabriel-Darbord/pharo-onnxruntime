@@ -122,7 +122,7 @@ ORTRun >> convert [
 
 	(values isNil or: [ self isCancelAsked ]) ifTrue: [ ^ self ].
 	answersNativeValues ifTrue: [ ^ answer := values ].
-	answer := [ ORTRunFrame convert: values ]
+	answer := [ frame convert: values ]
 		          on: Error
 		          do: [ :error |
 				          failure := error.
@@ -290,7 +290,7 @@ ORTRun >> start [
 			options ifNil: [ options := queue runtime addressFrom: [ :out | queue runtime call: 'CreateRunOptions' with: { out } ] ].
 			queue critical: [
 					self isCancelAsked ifFalse: [
-							call := queue runtime table pendingCall: 'Run' with: (frame argumentsWithOptions: options) in: queue worker.
+							call := queue runtime table pendingCall: frame functionName with: (frame argumentsWithOptions: options) in: queue worker.
 							call start.
 							state := #running ] ] ]
 ]

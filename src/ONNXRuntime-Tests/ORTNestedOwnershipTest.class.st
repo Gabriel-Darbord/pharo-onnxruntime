@@ -66,6 +66,17 @@ ORTNestedOwnershipTest >> forget: aCount [
 			ORTMap from: { (1 -> 1) } asDictionary keyType: #int64 valueType: #float ]
 ]
 
+{ #category : 'private' }
+ORTNestedOwnershipTest >> forgetBinding [
+
+	| io |
+	io := (ORTSession onBytes: ORTTestModels squares) binding.
+	io
+		bindInput: 'X' to: (ORTTensor fromArray: (1 to: 6) shape: #( 3 2 ) type: #float);
+		bindOutput: 'Y';
+		evaluate
+]
+
 { #category : 'running' }
 ORTNestedOwnershipTest >> setUp [
 
@@ -177,6 +188,17 @@ ORTNestedOwnershipTest >> testFailureOfEachCallWithSequences [
 	self assertEveryFailureIsCleaned: [ self evaluate: ORTTestModels otherOutputs with: { ('x' -> #( #( 1 2 ) )) } ].
 	self assertEveryFailureIsCleaned: [
 		self evaluate: ORTTestModels sequenceOfStrings with: { ('texts' -> #( #( 'a' 'b' ) #( 'c' ) )) } ]
+]
+
+{ #category : 'tests - ownership' }
+ORTNestedOwnershipTest >> testForgottenBinding [
+
+	| ledger |
+	ledger := ORTLedgerTable watch: [
+			          self forgetBinding.
+			          ORTCountingTable releaseForgottenObjects ].
+	self assertEmpty: ledger live.
+	self assertEmpty: ledger wrongReleases
 ]
 
 { #category : 'tests - ownership' }
@@ -299,6 +321,26 @@ ORTNestedOwnershipTest >> testSequenceFromOneModelToTheNext [
 													          each close ] ] ] ] ] ].
 	self assertBalanced: ledger.
 	self assert: (ledger calls occurrencesOf: 'GetValue') equals: 0
+]
+
+{ #category : 'tests - ownership' }
+ORTNestedOwnershipTest >> testSparseBindingFailures [
+
+	self assertEveryFailureIsCleaned: [
+			ORTSession onBytes: ORTFeatureScores model do: [ :s |
+					(ORTSparseData
+						 coo: #( 2 2 )
+						 type: #float
+						 values: #( 2 )
+						 pairs: #( 1 0 )) asNative closeAfter: [ :a |
+							a asPharoValue.
+							ORTTensor from: #( #( 2 ) #( 3 ) ) type: #float do: [ :b |
+									s binding closeAfter: [ :io |
+											io
+												bindInput: 'A' to: a;
+												bindInput: 'B' to: b;
+												bindOutput: 'Y'.
+											io evaluateAsync wait ] ] ] ] ]
 ]
 
 { #category : 'tests - ownership' }

@@ -308,11 +308,13 @@ ORTSparseTest >> testKernelLimits [
 ORTSparseTest >> testLarge [
 	"One stored element. A dense copy would take four terabytes."
 
+	self assert: ORTProcessMemory new residentBytes < 4294967296.
 	self roundTrip: (ORTSparseData
 			 coo: #( 1000000 1000000 )
 			 type: #float
 			 values: #( 1 )
-			 linear: #( 999999999999 ))
+			 linear: #( 999999999999 )).
+	self assert: ORTProcessMemory new residentBytes < 4294967296
 ]
 
 { #category : 'tests' }

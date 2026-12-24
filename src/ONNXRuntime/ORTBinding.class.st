@@ -117,6 +117,25 @@ ORTBinding >> evaluate [
 			  frame ifNotNil: [ runtime complete: [ runtime critical: [ frame finishWithSuccess: success ] ] ] ]
 ]
 
+{ #category : 'running' }
+ORTBinding >> evaluateAsync [
+
+	| runtime run refusal |
+	runtime := handle runtime.
+	run := ORTBoundRun new.
+	refusal := runtime complete: [
+			           runtime critical: [
+					           | frame reason |
+					           frame := self prepare.
+					           reason := [
+						                     run frame: frame answersNativeValues: false.
+						                     run submitHolding: #(  ) ] ifCurtailed: [ frame finishWithSuccess: false ].
+					           reason ifNotNil: [ frame finishWithSuccess: false ].
+					           reason ] ].
+	refusal ifNotNil: [ ORTRunRefusedError signal: refusal ].
+	^ run
+]
+
 { #category : 'private' }
 ORTBinding >> finished: success [
 

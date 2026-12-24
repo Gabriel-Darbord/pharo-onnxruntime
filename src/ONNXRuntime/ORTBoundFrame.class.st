@@ -56,7 +56,7 @@ ORTBoundFrame >> bindInputs: feeds outputs: outputs [
 								runtime cpuMemoryInfo } ] ]
 ]
 
-{ #category : 'outputs' }
+{ #category : 'converting' }
 ORTBoundFrame >> convert: values [
 
 	| copied |

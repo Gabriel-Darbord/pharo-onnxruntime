@@ -38,7 +38,9 @@ ORTLedgerTable class >> releasers [
 	"The function that releases what each function gives. The others give a number, a string, or an address inside another object. The last argument says where the address is written."
 
 	^ Dictionary newFromPairs:
-		  #( 'CreateTensorAsOrtValue' 'ReleaseValue' 'CreateValue' 'ReleaseValue' 'GetValue' 'ReleaseValue' 'Run' 'ReleaseValue'
+		  #( 'CreateIoBinding' 'ReleaseIoBinding' 'CreateSparseTensorAsOrtValue' 'ReleaseValue' 'GetSparseTensorValuesTypeAndShape'
+		     'ReleaseTensorTypeAndShapeInfo' 'GetSparseTensorIndicesTypeShape' 'ReleaseTensorTypeAndShapeInfo'
+		     'CreateTensorAsOrtValue' 'ReleaseValue' 'CreateValue' 'ReleaseValue' 'GetValue' 'ReleaseValue' 'Run' 'ReleaseValue'
 		     'CreateRunOptions' 'ReleaseRunOptions' 'GetTypeInfo' 'ReleaseTypeInfo' 'GetMapValueType' 'ReleaseTypeInfo'
 		     'GetSequenceElementType' 'ReleaseTypeInfo' 'GetOptionalContainedTypeInfo' 'ReleaseTypeInfo' 'SessionGetInputTypeInfo'
 		     'ReleaseTypeInfo' 'SessionGetOutputTypeInfo' 'ReleaseTypeInfo' 'SessionGetOverridableInitializerTypeInfo'
@@ -79,6 +81,7 @@ ORTLedgerTable >> callFailed [
 ORTLedgerTable >> failIfAskedIn: aName [
 	"The functions that read a status answer no status themselves."
 
+	aName = 'AllocatorFree' ifTrue: [ ^ self ].
 	(aName beginsWith: 'GetError') ifTrue: [ ^ self ].
 	callsThatFail := callsThatFail + 1.
 	callsThatFail = failingCall ifFalse: [ ^ self ].
@@ -142,6 +145,12 @@ ORTLedgerTable >> noteResultsOf: aName in: arguments [
 	"The function wrote the addresses where its last argument points: a run as many as it has outputs, and the others one."
 
 	| count |
+	aName = 'GetBoundOutputValues' ifTrue: [
+			| array |
+			array := (arguments at: 3) pointerAt: 1.
+			1 to: (arguments last uint64AtOffset: 0) do: [ :i |
+			self noteObjectAt: (array pointerAt: i - 1 * ExternalAddress wordSize + 1) asInteger from: aName ].
+			^ self ].
 	(self class releasers includesKey: aName) ifFalse: [ ^ self ].
 	count := aName = 'Run'
 		         ifTrue: [ arguments at: arguments size - 1 ]

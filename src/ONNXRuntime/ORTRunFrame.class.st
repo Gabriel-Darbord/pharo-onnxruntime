@@ -73,6 +73,18 @@ ORTRunFrame >> argumentsWithOptions: anAddress [
 		  results }
 ]
 
+{ #category : 'converting' }
+ORTRunFrame >> convert: values [
+
+	^ self class convert: values
+]
+
+{ #category : 'calling' }
+ORTRunFrame >> functionName [
+
+	^ 'Run'
+]
+
 { #category : 'initialization' }
 ORTRunFrame >> inputs: addresses named: names [
 
