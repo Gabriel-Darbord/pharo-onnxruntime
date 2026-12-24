@@ -118,7 +118,7 @@ What you do not set is left to ONNX Runtime.
   element that its type cannot hold, and `ORTEmptySequenceError`, for an
   [empty sequence](limits.md#an-empty-sequence-as-an-input).
 - `ORTUnsupportedTypeError`: an input or an output of a type that the binding
-  cannot use, such as a sparse tensor. You can still ask for the other outputs with
+  cannot use, such as an opaque value. You can still ask for the other outputs with
   `outputs:`.
 - `ORTInvalidStringError`: the model holds or answers a string that is not in UTF-8,
   such as a label. `bytes` answers its bytes. When it is in an output, you can still

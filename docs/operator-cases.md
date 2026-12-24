@@ -31,6 +31,13 @@ that a model makes. The list names this case apart from the ones that pass.
 The script also compares the outputs of Python with the ones that ONNX expects,
 with the tolerances of ONNX.
 
+## Sparse values and reusable buffers
+
+The operator corpus does not test the storage formats at the model boundary.
+CI also runs the [sparse cases](sparse.md) and the [CPU binding cases](binding.md).
+Their inputs and results come from a separate Python program. They are reported
+separately so the operator counts remain comparable.
+
 ## What happened
 
 [The list](operator-cases-list.md) says how many cases there are of each kind, and

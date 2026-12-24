@@ -70,6 +70,10 @@ variable `CI` is set, it fails instead.
 | `ONNXRUNTIME_LIBRARY` | where the library is |
 | `ONNXRUNTIME_DOWNLOAD` | when set, the first test that needs the library downloads it |
 | `ONNXRUNTIME_CASES` | where the operator cases are |
+| `ONNXRUNTIME_REFERENCES` | directory written by `scripts/sparse_reference.py` |
+| `ONNXRUNTIME_SINGLE_THREAD` | set to 1 to override both ONNX session thread counts for the checks |
+| `ONNXRUNTIME_STRESS` | set to 1 for the longer reuse benchmark |
+| `ONNXRUNTIME_BENCHMARK` | file for median time, sampled resident memory and calls |
 | `ONNXRUNTIME_REPORT` | the file where the list of the operator cases is written |
 
 `ORTLedgerTable` stands between the binding and the library in the tests of
@@ -110,6 +114,7 @@ They have their versions pinned, and run with
 
 | Script | What it makes |
 | --- | --- |
+| `scripts/sparse_reference.py` | [sparse cases](sparse.md) and [CPU binding comparisons](binding.md) |
 | `scripts/operator_cases.py` | the operator cases, with what Python gives |
 | `scripts/test_models.py` | the small models of `ORTTestModels`: it prints the name and the bytes of each one, in Base64 |
 | `scripts/check_async.py` | nothing: it checks the runs in the background from outside, and prints what it measured |

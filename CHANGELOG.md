@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read and run sparse matrices in COO, CSR and block sparse storage. See the
+  [kernel limits](docs/sparse.md) and the feature scoring example.
+- [Bind CPU inputs and outputs](docs/binding.md), refill native buffers and
+  reuse them across ordinary and background runs.
+
 - Call the functions of the C API of ONNX Runtime by name. Their positions are
   generated from the header of the release 1.32.0. An error status becomes a
   Pharo error with its code and message.

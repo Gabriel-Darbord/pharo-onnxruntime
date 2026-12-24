@@ -8,6 +8,9 @@ longer need them.
 
 | What | Who closes it |
 | --- | --- |
+| A [binding](binding.md) and its input and output tensors | you close each separately |
+| A sparse native tensor made with `asNative` | you, or `closeAfter:` |
+| An `ORTSparseData` or the answer of a bound evaluation | ordinary Pharo objects, nothing to close |
 | A session, a tensor, a sequence or a map that you made | you, with `close` |
 | The same, of a method with `do:` | the method, after the block |
 | The values that `run:` and `run:outputs:` answer | you |

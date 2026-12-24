@@ -1,5 +1,60 @@
 # Sparse matrices
 
+Score two rows of three features. The first row contains two occurrences
+of feature 0 and one of feature 2. The second row contains four occurrences
+of feature 1. The weights are 3, −1 and 2.
+
+```smalltalk
+| rows |
+rows := ORTSparseData csr: #(2 3) type: #float
+    values: #(2 1 4) columns: #(0 2 1) offsets: #(0 2 3).
+ORTSession onBytes: ORTFeatureScores model do: [ :session |
+    (session evaluate: { 'A' -> rows. 'B' -> #(#(3) #(-1) #(2)) }) at: 'Y' ].
+    "#(#(8.0) #(-4.0))"
+```
+
+`ORTFeatureScores scores` runs this example. Compare it with
+`ORTFeatureScores denseScores`, which computes the dot products directly.
+
+## Storage
+
+All indices start at zero. Give flat arrays. Order the coordinates by row,
+then column. The constructors reject duplicate coordinates, invalid lengths,
+out-of-range indices and decreasing offsets. They preserve explicit zeros.
+An error such as `indices[3]` identifies the third member of the Pharo array.
+
+These constructors describe the same rows as the example.
+
+```smalltalk
+ORTSparseData coo: #(2 3) type: #float values: #(2 1 4) linear: #(0 2 4).
+ORTSparseData coo: #(2 3) type: #float values: #(2 1 4) pairs: #(0 0 0 2 1 1).
+ORTSparseData blocks: #(2 3) type: #float values: #(2 1 4)
+    blockShape: #(1 1) indices: #(0 0 1 0 2 1).
+```
+
+- COO takes a linear offset in row order, or a row and column pair per
+  value. Both use signed 64-bit integers.
+- CSR takes column numbers and row offsets, both signed 64-bit. Each row
+  starts at its offset and stops before the next. The first offset is zero.
+  The last is the number of stored values. For no values give two empty arrays.
+- Block sparse takes signed 32-bit block coordinates. Give all block rows,
+  then all block columns. Equal rectangles must divide the matrix dimensions.
+  The native values shape is [height,width,count] and the index shape is
+  [2,count]. Supply the flat values in that storage order, with the last
+  dimension varying fastest. For no blocks give empty arrays including
+  `blockShape: #()`. Both native shapes are then [0].
+
+`shape` is the logical matrix shape. `type`, `format`, `values`, `indices`,
+`offsets` and `blockShape` describe the stored entries. A matrix with no
+stored entries is present. Only an absent optional value is `nil`.
+
+Use `ORTSparseData` with `evaluate:` and `evaluateAsync:`. For `run:`,
+`runAsync:` and [binding](binding.md), send `asNative` and close the resulting
+`ORTSparseTensor` after use. Its `asPharoValue` copies just the stored data.
+On a session input or output, ask `isSparseTensor` to distinguish a sparse
+matrix from a dense tensor. Unsupported kernel combinations signal the
+runtime error. There is no conversion to dense storage.
+
 ## What the CPU runtime accepts
 
 These are results of the [native probe](../scripts/sparse_probe.cc) and
@@ -49,3 +104,20 @@ Kinds 0 through 3 are linear COO, pair COO, CSR and block sparse.
 Trial 0 stores one entry. Trials 1 through 3 use the empty shapes above.
 The upstream [models and tests](https://github.com/microsoft/onnxruntime/tree/v1.32.0/onnxruntime/test)
 are from Microsoft ONNX Runtime 1.32.0 under the [MIT licence](../scripts/ONNXRuntime-LICENSE).
+
+## Comparing results
+
+The [Python program](../scripts/sparse_reference.py) also reproduces the
+[three upstream tests](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/test/python/onnxruntime_test_python_sparse_matmul.py).
+It reads the native result vector and its one sparse value, and multiplies
+the upstream 9 by 9 matrices. `ORTSparseTest` checks the same values and
+indices and the complete product. Set `ONNXRUNTIME_REFERENCES` to the
+directory the script wrote before starting the image.
+
+A fixed seed produces small matrices with signed integer values, including
+explicit zeros. The tests read the stored entries back through the C API
+and compare supported products with NumPy. They use exact equality
+(absolute and relative tolerance zero). The sums fit exactly in float32.
+A separate round trip stores one value in a matrix whose dense float32
+representation would take four terabytes. The check allows four GiB for
+the whole process.

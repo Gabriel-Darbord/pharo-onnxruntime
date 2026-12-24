@@ -89,8 +89,8 @@ ORTSession onBytes: ORTIris model do: [ :session |
 
 - It runs models on the CPU. There is no GPU, no training, no tokenizer and no
   custom operator.
-- Inputs and outputs are dense tensors, sequences, maps and optional values. A
-  sparse tensor signals an error that names its type.
+- Sparse inputs and outputs are matrices. Only some storage formats work
+  with each operator. The binding never converts them to dense tensors.
 - `evaluate:` and `run:` stop the whole image until the run ends. In the background,
   the runs are made one after the other. A cancel waits for the end of the operator
   that ONNX Runtime computes at that moment.
@@ -119,6 +119,8 @@ cancels such a run.
   its options. With an example that uses DataFrame.
 - [Runs in the background](docs/background-runs.md): let the image work during a
   run, wait for it, cancel it, and what happens when the image is saved.
+- [Sparse matrices](docs/sparse.md) and a feature scoring example.
+- [Reusable CPU buffers](docs/binding.md) for repeated predictions.
 - [Tensors](docs/tensors.md): from and to arrays, and every element type.
 - [Sequences, maps and optional values](docs/sequences-and-maps.md): the
   probabilities of a classifier by name, and what is absent, empty or left out.

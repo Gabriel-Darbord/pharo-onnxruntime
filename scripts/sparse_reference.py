@@ -10,12 +10,11 @@
 """Generate CPU probes and references independently of the Pharo binding."""
 import base64
 import json
+import os
 import sys
 from pathlib import Path
 
-import os
-
-os.environ['ORT_DISABLE_TELEMETRY'] = '1'
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import numpy as np
 import onnx
@@ -65,22 +64,28 @@ def probe(directory):
     data.values.name = "values"
     dense = h.make_tensor_value_info("values", T.FLOAT, [3, 3])
     for name, output in [("initializer", dense), ("declared-sparse", sparse("values"))]:
-        try:
-            model = graph([], [], [output], sparse_initializer=[data])
-            result = session(model).run_with_ort_values(["values"], {})[0]
-            print(name, result.data_type(), result.shape() if result.is_tensor() else "sparse")
-        except Exception as error:
-            print(name, error)
+        model = graph([], [], [output], sparse_initializer=[data])
+        result = session(model).run_with_ort_values(["values"], {})[0]
+        np.testing.assert_array_equal(result.as_sparse_tensor().as_coo_view().indices(), [2, 3, 5])
+        print(name, result.data_type())
     try:
         session(product(T.STRING))
     except Exception as error:
+        assert "sparse_tensor(string)" in str(error)
         print("string", error)
+    else:
+        raise AssertionError("Unexpected string kernel")
     s = session(product())
     cpu = rt.OrtDevice.make("cpu", 0)
     for shape, count in [((2, 2), 1), ((2, 2), 0), ((0, 2), 0), ((2, 0), 0)]:
         for form in ["linear", "pairs", "csr"]:
             values = np.ones(count, np.float32)
             indices = np.zeros(count, np.int64)
+            expected_error = None
+            if form == "csr" and not count:
+                expected_error = "Outer size must be M + 1"
+            elif form == "linear" and count:
+                expected_error = "Expecting COO 2-D indices shape"
             try:
                 if form == "csr":
                     outer = np.array([0, 1, 1] if count else [], np.int64)
@@ -94,10 +99,18 @@ def probe(directory):
                 print(shape, form, a.values().shape, view.shape, end=" ")
                 feed = {"A": rt.OrtValue.ort_value_from_sparse_tensor(a),
                         "B": rt.OrtValue.ortvalue_from_numpy(np.ones((shape[1], 1), np.float32))}
-                print(s.run_with_ort_values(["Y"], feed)[0].numpy().ravel())
+                output = s.run_with_ort_values(["Y"], feed)[0].numpy()
             except Exception as error:
-                print(shape, form, error)
-
+                if not expected_error or expected_error not in str(error):
+                    raise
+                print(error)
+            else:
+                assert not expected_error
+                expected = np.zeros((shape[0], 1), dtype=np.float32)
+                if count:
+                    expected[0] = 1
+                np.testing.assert_array_equal(output, expected, strict=True)
+                print(output.ravel())
 
 
 def upstream(directory):
@@ -151,7 +164,6 @@ def matrices(directory, count):
                               pairs[:, 1].tolist(), offsets, pairs.T.ravel().tolist(),
                               b.tolist(), (a @ b).tolist()]), file=stream)
     print(count, "seeded products")
-
 
 
 def binding_types(directory):

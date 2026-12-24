@@ -15,7 +15,9 @@ run wait.   "the same dictionary as #evaluate: answers"
 | `run:`, `run:outputs:` | `runAsync:`, `runAsync:outputs:` |
 
 They take the same arguments, and answer an `ORTRun`. All kinds of values work:
-tensors, sequences, maps, and optional values that are absent.
+dense and sparse tensors, sequences, maps and optional values that are absent.
+A [binding](binding.md) also answers a run with `evaluateAsync`. It reserves
+the buffers before it enters the same queue.
 
 The process of the user interface must not send `wait`, because the windows would
 stop. Fork a process that waits:
