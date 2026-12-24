@@ -151,6 +151,13 @@ class Image:
     """A Pharo image that this script started, and what it says, with the time."""
 
     def __init__(self, vm, image, directory):
+        # stop() can come at any time after the start of the VM, and reads these.
+        self.pid = None
+        self.asked = []
+        self.beats = []
+        self.events = queue.Queue()
+        self.ids = 0
+        self.directory = pathlib.Path(directory)
         listener = socket.create_server(("127.0.0.1", 0))
         listener.settimeout(LIMIT)
         port = listener.getsockname()[1]
@@ -172,12 +179,6 @@ class Image:
         finally:
             listener.close()
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        self.pid = None
-        self.asked = []
-        self.directory = pathlib.Path(directory)
-        self.beats = []
-        self.events = queue.Queue()
-        self.ids = 0
         threading.Thread(target=self.read, daemon=True).start()
         try:
             _, event = self.expect("ready")
@@ -272,18 +273,25 @@ class Image:
 
     def stop(self):
         """After a failure: show what the image does and what the VM wrote, and
-        end the processes that this script started."""
+        end the processes that this script started. It signals no error, which
+        would hide the failure."""
         if self.process.poll() is None:
             if self.pid:
                 self.describe()
-            os.killpg(self.process.pid, signal.SIGKILL)
+            try:
+                os.killpg(self.process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                # They ended meanwhile. macOS refuses the signal to a process
+                # that ended and that nobody waited for yet.
+                pass
             self.process.wait()
         self.output.seek(0)
         print(self.output.read()[-20000:], file=sys.stderr)
 
     def describe(self):
         """Tell an image that is stuck from one that works or that waits. At
-        SIGUSR1, the VM writes the stacks of all processes of the image."""
+        SIGUSR1, the VM writes the stacks of all processes of the image. On
+        macOS, this can end a VM that is inside ONNX Runtime, so it comes last."""
         now, beats = time.monotonic(), len(self.beats)
         for asked, do, what in self.asked[-3:]:
             print(f"Request {now - asked:.1f} s ago: {do} {what}", file=sys.stderr)
@@ -297,6 +305,8 @@ class Image:
             print(f"In one more second: {len(self.beats) - beats} heartbeats, {used:.2f} s of processor time", file=sys.stderr)
             os.kill(self.pid, signal.SIGUSR1)
             time.sleep(1)
+            if self.process.poll() is not None:
+                print("The VM ended when it was asked for its stacks, so they can be missing.", file=sys.stderr)
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"The VM is gone: {error}", file=sys.stderr)
 

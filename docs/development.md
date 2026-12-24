@@ -113,6 +113,7 @@ They have their versions pinned, and run with
 | `scripts/operator_cases.py` | the operator cases, with what Python gives |
 | `scripts/test_models.py` | the small models of `ORTTestModels`: it prints the name and the bytes of each one, in Base64 |
 | `scripts/check_async.py` | nothing: it checks the runs in the background from outside, and prints what it measured |
+| `scripts/test_watcher.py` | nothing: it checks, without Pharo, that `check_async.py` reports an image that fails |
 | `examples/iris/iris.py` | the models of the example, and what Python answers with them |
 
 ## Continuous integration
