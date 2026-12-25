@@ -72,6 +72,13 @@ def models():
     helper.set_model_props(arithmetic, {"author": "nobody", "place": "d\u00e9j\u00e0 vu"})
     yield "arithmetic", arithmetic
 
+    # A graph output can be an input, with no operator to write a buffer.
+    x = tensor("X", FLOAT, ["rows", 2])
+    yield "direct", model("direct", [], [x], [x])
+    yield "mixed", model(
+        "mixed", [node("Add", ["X", "X"], ["Y"])], [x], [x, tensor("Y", FLOAT, ["rows", 2])]
+    )
+
     # Declares no shape at all.
     yield "strings", model(
         "strings",

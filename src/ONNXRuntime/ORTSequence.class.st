@@ -170,10 +170,12 @@ ORTSequence >> items: aCollection in: aRuntime [
 	size := aCollection size.
 	itemShapes := aCollection collect: [ :each | each valueType shape ] as: Array.
 	aRuntime critical: [
-			| addresses |
-			addresses := OrderedCollection new: size.
-			aCollection withIndexDo: [ :each :index | ORTError atItem: index during: [ addresses add: (each sharedAddressFor: aRuntime) ] ].
-			self own: [ aRuntime makeValue: 'ONNX_TYPE_SEQUENCE' from: addresses ] of: aRuntime ]
+			| handles |
+			handles := OrderedCollection new: size.
+			aCollection withIndexDo: [ :each :index | ORTError atItem: index during: [ handles add: (each handleFor: aRuntime) ] ].
+			aRuntime complete: [
+					self own: [ aRuntime makeValue: 'ONNX_TYPE_SEQUENCE' from: (handles collect: [ :each | each address ]) ] of: aRuntime.
+					handles do: [ :each | each share ] ] ]
 ]
 
 { #category : 'private' }

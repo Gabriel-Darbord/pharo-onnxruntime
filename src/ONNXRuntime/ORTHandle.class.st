@@ -199,8 +199,7 @@ ORTHandle >> runtime: aRuntime address: anAddress releaser: aName description: a
 
 { #category : 'holding' }
 ORTHandle >> share [
-	"An alias can escape in a sequence or a native result."
+	"Under the runtime mutex, after a sequence or native result can retain my storage. A worker can finish after my owner closed me."
 
-	self readAddress.
-	writeState := nil
+	writeState = #ready ifTrue: [ writeState := nil ]
 ]

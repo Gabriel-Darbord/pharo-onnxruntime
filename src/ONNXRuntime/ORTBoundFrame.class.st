@@ -1,5 +1,5 @@
 "
-I reserve the binding, inputs and outputs of one RunWithBinding until its result is copied or discarded. My fixed outputs need no new OrtValue.
+I reserve the binding, inputs and outputs of one RunWithBinding until its result is copied or discarded. Computed fixed outputs need no new OrtValue. If the graph returns an input directly, the runtime can return its storage instead of writing the bound output. I fetch the result and copy it to the reserved target.
 
 Example:
 
@@ -14,7 +14,8 @@ Class {
 		'binding',
 		'reads',
 		'writes',
-		'targets'
+		'targets',
+		'directOutputs'
 	],
 	#category : 'ONNXRuntime-Sessions',
 	#package : 'ONNXRuntime',
@@ -42,17 +43,18 @@ ORTBoundFrame >> bindInputs: feeds outputs: outputs [
 							(runtime cStringFrom: name).
 							(each addressFor: runtime) } ] ].
 	outputs keysDo: [ :name |
-			targets
-				at: name
-				ifPresent: [ :pair |
+			| bytes |
+			bytes := runtime cStringFrom: name.
+			((targets includesKey: name) and: [ (directOutputs includes: name) not ])
+				ifTrue: [
 						runtime call: 'BindOutput' with: {
 								binding.
-								(runtime cStringFrom: name).
-								pair key } ]
-				ifAbsent: [
+								bytes.
+								(targets at: name) key } ]
+				ifFalse: [
 						runtime call: 'BindOutputToDevice' with: {
 								binding.
-								(runtime cStringFrom: name).
+								bytes.
 								runtime cpuMemoryInfo } ] ]
 ]
 
@@ -60,13 +62,28 @@ ORTBoundFrame >> bindInputs: feeds outputs: outputs [
 ORTBoundFrame >> convert: values [
 
 	| copied |
-	values ifNotEmpty: [ ^ ORTRunFrame convert: values ].
+	values ifNotEmpty: [
+			self copyDirectOutputs: values.
+			^ ORTRunFrame convert: values ].
 	copied := OrderedDictionary new.
 	targets keysAndValuesDo: [ :name :pair |
 			| type |
 			type := pair value.
-			copied at: name put: (type nest: (type valuesFrom: pair key of: runtime)) ].
+			copied at: name copy put: (type nest: (type valuesFrom: pair key of: runtime)) ].
 	^ copied
+]
+
+{ #category : 'private' }
+ORTBoundFrame >> copyDirectOutputs: values [
+
+	directOutputs do: [ :name |
+			ORTError atOutput: name during: [
+					| actual target type |
+					actual := values at: name.
+					target := targets at: name.
+					type := target value.
+					type checkType: actual valueType.
+					type elementType fill: target key with: actual bytes of: runtime ] ]
 ]
 
 { #category : 'private' }
@@ -107,10 +124,26 @@ ORTBoundFrame >> functionName [
 	^ 'RunWithBinding'
 ]
 
+{ #category : 'testing' }
+ORTBoundFrame >> hasDirectOutputs [
+
+	^ directOutputs isNotEmpty
+]
+
 { #category : 'outputs' }
 ORTBoundFrame >> releaseOutputs [
 
 	results ifNotNil: [ super releaseOutputs ]
+]
+
+{ #category : 'initialization' }
+ORTBoundFrame >> reserve: tensor named: name [
+
+	| storage address |
+	storage := tensor storageFor: runtime.
+	address := storage beginWrite.
+	writes at: name put: storage.
+	targets at: name put: address -> tensor valueType
 ]
 
 { #category : 'initialization' }
@@ -126,6 +159,7 @@ ORTBoundFrame >> reserve: aHandle owner: aBinding [
 { #category : 'initialization' }
 ORTBoundFrame >> reserveInputs: feeds [
 
+	directOutputs := targets keys select: [ :name | feeds includesKey: name ].
 	feeds do: [ :each |
 			each isAbsent ifFalse: [
 					| storage |
@@ -136,22 +170,23 @@ ORTBoundFrame >> reserveInputs: feeds [
 
 { #category : 'initialization' }
 ORTBoundFrame >> reserveOutputs: outputs [
+	"Reserve every available target even if one is closed. Unwinding invalidates all of them together."
 
+	| failure |
 	targets := OrderedDictionary new.
 	outputs keysAndValuesDo: [ :name :tensor |
 			tensor ifNotNil: [
-					| storage |
-					storage := tensor storageFor: runtime.
-					targets at: name put: storage beginWrite -> tensor valueType.
-					writes at: name put: storage ] ].
+					[ ORTError atOutput: name during: [ self reserve: tensor named: name ] ]
+						on: ORTError
+						do: [ :error | failure ifNil: [ failure := error ] ] ] ].
+	failure ifNotNil: [ failure signal ].
 	outputInfos := outputs keys collect: [ :name | owner outputNamed: name ]
 ]
 
 { #category : 'outputs' }
 ORTBoundFrame >> takeOutputs [
-	"Fixed outputs are already available at the reserved addresses."
 
-	targets size = outputInfos size ifTrue: [ ^ #(  ) ].
+	(targets size = outputInfos size and: [ self hasDirectOutputs not ]) ifTrue: [ ^ #(  ) ].
 	self fetchOutputs.
 	^ super takeOutputs
 ]

@@ -206,8 +206,7 @@ ORTSession >> frameFor: aDictionary outputs: names [
 	runtime := handle runtime.
 	^ ORTRunFrame new
 		  runtime: runtime session: handle address;
-		  inputs:
-			  (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value sharedAddressFor: runtime ] ])
+		  inputs: (aDictionary associations collect: [ :each | ORTError atInput: each key during: [ each value addressFor: runtime ] ])
 		  named: aDictionary keys;
 		  outputs: (names collect: [ :each | self outputNamed: each ]);
 		  yourself
@@ -407,10 +406,12 @@ ORTSession >> run: aDictionary outputs: names [
 	runtime := handle runtime.
 	^ runtime complete: [
 			  runtime critical: [
-					  | frame |
+					  | frame results |
 					  frame := self frameFor: values outputs: names.
 					  runtime call: 'Run' with: (frame argumentsWithOptions: nil).
-					  frame takeOutputs ] ]
+					  results := frame takeOutputs.
+					  values do: [ :each | (each handleFor: runtime) share ].
+					  results ] ]
 ]
 
 { #category : 'running in the background' }
@@ -458,6 +459,7 @@ ORTSession >> valueFrom: anObject for: aString [
 								   type description.
 								   (anObject printStringLimitedTo: 100) }) ].
 			  type check: value.
+			  (value isAbsent and: [ type isOptional not ]) ifTrue: [ type refuse: 'an absent value' ].
 			  value ]
 ]
 

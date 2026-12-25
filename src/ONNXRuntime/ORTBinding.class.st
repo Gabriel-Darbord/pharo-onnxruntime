@@ -146,7 +146,7 @@ ORTBinding >> finished: success [
 { #category : 'closing' }
 ORTBinding >> isClosed [
 
-	^ handle isOpen not or: [ session isClosed ]
+	^ handle isOpen not or: [ handle isSessionOpen not ]
 ]
 
 { #category : 'private' }
@@ -172,7 +172,7 @@ ORTBinding >> prepare [
 		  frame reserveInputs: inputs.
 		  dirty ifTrue: [
 				  frame bindInputs: inputs outputs: outputs.
-				  dirty := outputs includes: nil ].
+				  dirty := (outputs includes: nil) or: [ frame hasDirectOutputs ] ].
 		  frame ] ifCurtailed: [ frame finishWithSuccess: false ]
 ]
 

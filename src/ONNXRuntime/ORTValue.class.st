@@ -145,15 +145,6 @@ ORTValue >> printOn: aStream [
 ]
 
 { #category : 'calling' }
-ORTValue >> sharedAddressFor: aRuntime [
-
-	| address |
-	address := self addressFor: aRuntime.
-	handle share.
-	^ address
-]
-
-{ #category : 'calling' }
 ORTValue >> storageFor: aRuntime [
 	"Check the library and lifetime, even for an output with no valid result."
 

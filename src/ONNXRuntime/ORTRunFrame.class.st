@@ -145,7 +145,7 @@ ORTRunFrame >> takeOutputs [
 	[
 		outputInfos withIndexDo: [ :info :index |
 				values
-					at: info name
+					at: info name copy
 					put:
 					(ORTError
 						 atOutput: info name

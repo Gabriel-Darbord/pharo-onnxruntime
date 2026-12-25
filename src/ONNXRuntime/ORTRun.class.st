@@ -157,25 +157,34 @@ ORTRun >> endCancelledWith: anError [
 ]
 
 { #category : 'private - ending' }
-ORTRun >> endUnlessCancelled [
-	"Answer whether I ended."
+ORTRun >> endUnlessCancelledSharing: retained [
+	"Only a successful native result can expose an alias."
 
 	^ queue critical: [
 			  self isCancelAsked ifFalse: [
-				  failure ifNil: [ self endAs: #completed with: answer ] ifNotNil: [ self endAs: #failed with: failure ] ].
+					  failure
+						  ifNil: [
+								  retained do: [ :each | each share ].
+								  self endAs: #completed with: answer ]
+						  ifNotNil: [ self endAs: #failed with: failure ] ].
 			  self isFinished ]
 ]
 
 { #category : 'private - ending' }
 ORTRun >> finish [
-	"Let go of everything, then end. The race with #cancel is decided here, once. The values that nobody gets are closed before I end, and without the mutex of my queue."
+	"Keep the runtime lock from releasing the inputs until publication, so a writer cannot slip in. Close discarded values outside the queue lock."
 
 	queue runtime complete: [
-			self letGo.
-			answer == values ifFalse: [ self closeValuesOf: values ].
-			self endUnlessCancelled ifFalse: [
-					self closeValuesOf: values.
-					self endCancelledWith: failure ] ]
+			queue runtime critical: [
+					| retained |
+					retained := answersNativeValues
+						            ifTrue: [ handles asArray ]
+						            ifFalse: [ #(  ) ].
+					self letGo.
+					answer == values ifFalse: [ self closeValuesOf: values ].
+					(self endUnlessCancelledSharing: retained) ifFalse: [
+							self closeValuesOf: values.
+							self endCancelledWith: failure ] ] ]
 ]
 
 { #category : 'initialization' }

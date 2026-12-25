@@ -32,14 +32,19 @@ a process separate from the user interface.
 - `bindOutput: 'Y'` lets the CPU runtime allocate the result on each run.
   Use this for changing shapes and sparse outputs.
 - `bindOutput: 'Y' to: scores` reuses a tensor that you made. The type and
-  shape must match. The runtime checks dimensions known only during a run.
+  shape must match. Some dimensions can only be checked during a run.
+  A graph can return an input directly under the same name. The CPU
+  runtime can then leave a supplied output buffer untouched. For that
+  output the binding fetches the actual result, checks its type and shape
+  and copies its bytes into your tensor.
   You can mix both ways in one binding. Ask for at least one output.
 - A name can be bound once. Use `rebindInput:to:` or `rebindOutput:to:` to
   replace it. Pass `nil` as the new output to return to runtime allocation.
   `clearInputs` and `clearOutputs` forget the names on one side.
 - The binding checks names and types before calling `RunWithBinding`.
   All native values must come from the runtime that opened the session.
-  Give `nil` for an absent optional input.
+  Give `nil` for an absent optional input. A required sparse input must
+  be present even when it has no stored elements.
 
 ## Lifetime and writes
 
@@ -51,10 +56,11 @@ including after reopening the file. Make a new binding then.
 
 `refill:` takes a flat array in row order. It copies into the allocation of
 a dense tensor made from a Pharo array or bytes. String storage, run results
-and shared values are read-only. Giving a tensor to an ordinary native
-session run or putting it in a sequence makes it read-only from then on.
-A result or sequence could still refer to its memory. Use separate buffers
-when you also need those operations.
+and shared values are read-only. A successful `run:` or `runAsync:` makes
+its input tensors read-only. Creating a sequence also makes its members
+read-only. A native result or sequence can still refer to their memory.
+Failed construction, queue refusal, failure and cancellation do not
+make an input read-only. Wait for the run to end before refilling it.
 
 A binding takes one run at a time. Submission reserves the inputs for
 reading and the fixed outputs for writing, including time in the queue.
@@ -64,7 +70,9 @@ refill a live input or change a busy binding. The binding releases its
 reservations when the run ends. You can close the objects earlier. Their
 native memory stays until the last use, including output conversion.
 
-A failed or cancelled write invalidates the target. Reading it signals
+A failed or cancelled write invalidates every reserved target. If one
+target is closed, the other available targets are invalidated in either
+binding order. Reading an invalid target signals
 `ORTInvalidValueError` until a successful write or refill. A previously
 returned dictionary stays valid. A timeout only ends the wait.
 [Cancellation](background-runs.md) also covers a queued run, a caller

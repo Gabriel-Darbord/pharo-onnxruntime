@@ -37,6 +37,12 @@ ORTBindingHandle >> createFor: owner session: aHandle [
 					self releaseAfter: owner ] ]
 ]
 
+{ #category : 'testing' }
+ORTBindingHandle >> isSessionOpen [
+
+	^ parent isOpen
+]
+
 { #category : 'private' }
 ORTBindingHandle >> releaseNative: released [
 

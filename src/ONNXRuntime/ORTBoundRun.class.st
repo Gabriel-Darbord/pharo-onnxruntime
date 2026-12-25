@@ -29,9 +29,3 @@ ORTBoundRun >> endAs: stateName with: result [
 	(queue runtime isValid and: [ self isFinished not ]) ifTrue: [ frame finishWithSuccess: stateName = #completed ].
 	super endAs: stateName with: result
 ]
-
-{ #category : 'private - ending' }
-ORTBoundRun >> finish [
-
-	queue runtime critical: [ super finish ]
-]

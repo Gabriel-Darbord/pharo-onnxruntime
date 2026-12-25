@@ -5,7 +5,9 @@
 - Read and run sparse matrices in COO, CSR and block sparse storage. See the
   [kernel limits](docs/sparse.md) and the feature scoring example.
 - [Bind CPU inputs and outputs](docs/binding.md), refill native buffers and
-  reuse them across ordinary and background runs.
+  reuse them across ordinary and background runs. This also works when a
+  graph returns an input directly. Failed or cancelled runs leave reusable
+  inputs writable and invalidate reserved outputs.
 
 - Call the functions of the C API of ONNX Runtime by name. Their positions are
   generated from the header of the release 1.32.0. An error status becomes a

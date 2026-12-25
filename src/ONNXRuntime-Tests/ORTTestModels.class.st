@@ -41,6 +41,13 @@ ORTTestModels class >> dictionaries [
 ]
 
 { #category : 'models' }
+ORTTestModels class >> direct [
+
+	^ 'CAo6OhIGZGlyZWN0WhcKAVgSEgoQCAESDAoGEgRyb3dzCgIIAmIXCgFYEhIKEAgBEgwKBhIEcm93cwoCCAJCBAoAEBJCDgoKYWkub25ueC5tbBAD'
+		  base64Decoded
+]
+
+{ #category : 'models' }
 ORTTestModels class >> emptySequences [
 
 	^ 'CAo6vgEKJhIHbm90aGluZyINU2VxdWVuY2VFbXB0eSoMCgVkdHlwZRgBoAECCiwSBWVtcHR5IghDb25zdGFudCoZCgV2YWx1ZSoNCAAIAxABQgVlbXB0eaABBAonCgVlbXB0eRILZW1wdHlUZW5zb3IiEVNlcXVlbmNlQ29uc3RydWN0Eg9lbXB0eV9zZXF1ZW5jZXNiEwoHbm90aGluZxIIIgYKBAoCCAFiFwoLZW1wdHlUZW5zb3ISCCIGCgQKAggBQgQKABASQg4KCmFpLm9ubngubWwQAw=='
@@ -51,6 +58,13 @@ ORTTestModels class >> emptySequences [
 ORTTestModels class >> markedStrings [
 
 	^ 'CAo6hgIKHQoI77u/dGV4dHMSB3NhbWXvu78iCElkZW50aXR5ClwKBnNjb3JlcxIGYnlOYW1lIgZaaXBNYXAqNgoTY2xhc3NsYWJlbHNfc3RyaW5nc0oJ77u/c2V0b3NhSgZzZXRvc2FKCXNldG9zYe+7v6ABCDoKYWkub25ueC5tbBIObWFya2VkX3N0cmluZ3NaHgoI77u/dGV4dHMSEgoQCAgSDAoKEgjvu79jb3VudFocCgZzY29yZXMSEgoQCAESDAoGEgRyb3dzCgIIA2IdCgdzYW1l77u/EhIKEAgIEgwKChII77u/Y291bnRiGgoGYnlOYW1lEhAiDgoMKgoICBIGCgQIARIAQgQKABASQg4KCmFpLm9ubngubWwQAw=='
+		  base64Decoded
+]
+
+{ #category : 'models' }
+ORTTestModels class >> mixed [
+
+	^ 'CAo6YgoOCgFYCgFYEgFZIgNBZGQSBW1peGVkWhcKAVgSEgoQCAESDAoGEgRyb3dzCgIIAmIXCgFYEhIKEAgBEgwKBhIEcm93cwoCCAJiFwoBWRISChAIARIMCgYSBHJvd3MKAggCQgQKABASQg4KCmFpLm9ubngubWwQAw=='
 		  base64Decoded
 ]
 
