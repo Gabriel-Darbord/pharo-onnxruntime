@@ -14,14 +14,6 @@ Class {
 	#tag : 'Sessions'
 }
 
-{ #category : 'cancelling' }
-ORTBoundRun >> cancelBecause: reason [
-	"Only a queued run can end here. Never wait for a running call."
-
-	state = #queued ifTrue: [ ^ queue runtime critical: [ super cancelBecause: reason ] ].
-	^ super cancelBecause: reason
-]
-
 { #category : 'private - ending' }
 ORTBoundRun >> endAs: stateName with: result [
 	"Only #abandon runs after restart. Nothing native survives then."

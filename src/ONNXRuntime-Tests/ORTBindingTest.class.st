@@ -20,6 +20,22 @@ ORTBindingTest >> addressOf: tensor [
 ]
 
 { #category : 'private' }
+ORTBindingTest >> cancel: run withWaiter: aBlock [
+	"Give the waiter priority so that it can use the input as soon as the run wakes it."
+
+	| outcome |
+	outcome := SharedQueue new.
+	[
+		outcome nextPut: (aBlock
+				 on: Error
+				 do: [ :error | error ]) ] forkAt: Processor activePriority + 1.
+	self assert: run cancel.
+	self assert: outcome next equals: #( 4 5 ).
+	self deny: run hasStarted.
+	self assert: run state equals: #cancelled
+]
+
+{ #category : 'private' }
 ORTBindingTest >> changeKeyOf: result [
 
 	| key |
@@ -608,6 +624,41 @@ ORTBindingTest >> testUpstreamTypes [
 	rows := STONJSON fromString: (self referenceDirectory / 'bindings.json') contents.
 	self assert: rows size equals: 15.
 	rows do: [ :row | self checkIdentity: row ]
+]
+
+{ #category : 'tests - background' }
+ORTBindingTest >> testWaiterCanBindCancelledInput [
+
+	self whileQueueBusy: [
+			ORTSession onBytes: ORTTestModels direct do: [ :session |
+					ORTTensor from: #( #( 2 3 ) ) type: #float do: [ :x |
+							ORTTensor from: #( #( 4 5 ) ) type: #float do: [ :y |
+									session binding closeAfter: [ :io |
+											| run |
+											io bindInput: 'X' to: y.
+											run := session runAsync: { ('X' -> x) }.
+											self cancel: run withWaiter: [
+													run awaitEnd.
+													io
+														bindOutput: 'X' to: x;
+														evaluate.
+													x values ] ] ] ] ] ]
+]
+
+{ #category : 'tests - background' }
+ORTBindingTest >> testWaiterCanRefillCancelledInput [
+
+	self whileQueueBusy: [
+			ORTSession onBytes: ORTTestModels direct do: [ :session |
+					ORTTensor from: #( #( 2 3 ) ) type: #float do: [ :x |
+							| run |
+							run := session runAsync: { ('X' -> x) }.
+							self cancel: run withWaiter: [
+									[ run wait ]
+										on: ORTRunCancelledError
+										do: [ :cancelled |
+												x refill: #( 4 5 ).
+												x values ] ] ] ] ]
 ]
 
 { #category : 'private' }

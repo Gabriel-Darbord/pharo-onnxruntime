@@ -43,8 +43,9 @@ a process separate from the user interface.
   `clearInputs` and `clearOutputs` forget the names on one side.
 - The binding checks names and types before calling `RunWithBinding`.
   All native values must come from the runtime that opened the session.
-  Give `nil` for an absent optional input. A required sparse input must
-  be present even when it has no stored elements.
+  Give `nil` for an absent optional input. An absent value for a required
+  input raises `ORTInvalidValueError` with the input name. An empty
+  sequence or a sparse tensor with no stored elements is present.
 
 ## Lifetime and writes
 

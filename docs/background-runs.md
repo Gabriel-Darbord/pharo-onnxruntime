@@ -106,6 +106,11 @@ The state of a run changes from `#queued` to `#running`, and then once to
 A cancel concerns one run only. The session stays open, and its next run gives the
 right answer.
 
+The run releases its inputs before it reports `#cancelled`, even when it
+never started. Once `awaitEnd` returns or `wait` signals cancellation, a
+waiting process can refill a [reusable input](binding.md) or bind it as an
+output if no other run or reader holds it.
+
 ### How long it takes
 
 **ONNX Runtime looks at the cancel between two operators, also inside the body of a

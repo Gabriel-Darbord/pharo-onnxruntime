@@ -102,6 +102,24 @@ ORTNestedValueTest >> testAbsentOnlyWhereOptional [
 					refuseWith: 'input offset: nil does not fit' ]
 ]
 
+{ #category : 'tests - optional values' }
+ORTNestedValueTest >> testAbsentSequenceWithItemShapes [
+
+	ORTSession onBytes: ORTTestModels sequenceOfPairs do: [ :session |
+			session binding closeAfter: [ :io |
+					| absent inputs message ledger |
+					absent := ORTAbsentValue of: session inputs first valueType.
+					inputs := { ('pairs' -> absent) }.
+					message := 'input pairs: It must be seq(tensor(float)), not an absent value'.
+					ledger := ORTLedgerTable
+						          watch: [
+								          self should: [ session run: inputs ] refuseWith: message.
+								          self should: [ session runAsync: inputs ] refuseWith: message.
+								          self should: [ io bindInput: 'pairs' to: absent ] refuseWith: message ]
+						          failingAt: 1.
+					self deny: ledger callFailed ] ]
+]
+
 { #category : 'tests - sequences' }
 ORTNestedValueTest >> testAtAndDo [
 

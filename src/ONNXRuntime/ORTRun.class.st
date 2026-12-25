@@ -92,21 +92,26 @@ ORTRun >> cancel [
 
 { #category : 'cancelling' }
 ORTRun >> cancelBecause: aString [
-	"A run that leaves the queue ends before it lets go of its inputs, so nobody sees it out of the queue and not ended."
+	"Mark the cancellation immediately. Only a queued run can end here. Its inputs must be free before I wake the waiters."
 
 	^ queue runtime complete: [
-			  | hasLeft isCancelled |
-			  hasLeft := false.
-			  isCancelled := queue critical: [
-					                 self isFinished ifFalse: [
-							                 self isCancelAsked ifFalse: [
-									                 cancelReason := aString.
-									                 self interrupt ].
-							                 hasLeft := queue remove: self.
-							                 hasLeft ifTrue: [ self endCancelledWith: nil ] ].
-					                 self isCancelAsked ].
-			  hasLeft ifTrue: [ self letGo ].
-			  isCancelled ]
+			  (queue critical: [
+					   (self isFinished or: [ self isCancelAsked ]) ifFalse: [
+							   cancelReason := aString.
+							   self interrupt ].
+					   state = #queued ]) ifTrue: [ self cancelIfQueued ].
+			  self isCancelAsked ]
+]
+
+{ #category : 'private - cancelling' }
+ORTRun >> cancelIfQueued [
+	"Take the runtime lock before the queue lock. If the dispatcher took me in the meantime, it will see the cancellation and finish me itself."
+
+	queue runtime critical: [
+			queue critical: [
+					(queue remove: self) ifTrue: [
+							self letGo.
+							self endCancelledWith: nil ] ] ]
 ]
 
 { #category : 'private - ending' }
