@@ -29,12 +29,30 @@ Class {
 		'nested',
 		'product',
 		'ended',
-		'unfinished'
+		'unfinished',
+		'binding',
+		'buffer',
+		'sparse'
 	],
 	#category : 'ONNXRuntime-Tests-Support',
 	#package : 'ONNXRuntime-Tests',
 	#tag : 'Support'
 }
+
+{ #category : 'private' }
+ORTRestartCheck class >> checkBindingAfterSave [
+
+	[
+		buffer values.
+		self error: 'A cancelled run exposed its output' ]
+		on: ORTInvalidValueError
+		do: [ :error | error return ].
+	(binding evaluateAsync wait at: 'sum') = #( #( 2 4 ) ) ifFalse: [ self error: 'Binding did not survive the save' ].
+	sparse values = #( 1 ) ifFalse: [ self error: 'Sparse data changed' ].
+	binding close.
+	buffer close.
+	sparse close
+]
 
 { #category : 'private' }
 ORTRestartCheck class >> endlessProduct [
@@ -69,6 +87,22 @@ ORTRestartCheck class >> prepare [
 	nested do: [ :each | each asPharoValue ].
 	self startWork.
 	^ 'Ready to be saved and started again'
+]
+
+{ #category : 'private' }
+ORTRestartCheck class >> prepareBinding [
+
+	binding := session binding.
+	buffer := ORTTensor from: #( #( 0 0 ) ) type: #float.
+	sparse := (ORTSparseData
+		           coo: #( 2 2 )
+		           type: #float
+		           values: #( 1 )
+		           pairs: #( 1 0 )) asNative.
+	binding
+		bindInput: 'a' to: tensor;
+		bindInput: 'b' to: tensor;
+		bindOutput: 'sum' to: buffer
 ]
 
 { #category : 'checking' }
@@ -124,6 +158,7 @@ ORTRestartCheck class >> saveAndGoOn [
 	(session isClosed or: [ tensor isClosed or: [ product isClosed ] ]) ifTrue: [ self error: 'The save closed something' ].
 	self run.
 	self verifyWork.
+	self checkBindingAfterSave.
 	ended discard.
 	product close.
 	^ 'The process went on after the save'
@@ -154,10 +189,12 @@ ORTRestartCheck class >> startWork [
 	ended awaitEnd.
 	running := product evaluateAsync: self endlessProduct.
 	[ running hasStarted ] whileFalse: [ 1 milliSecond wait ].
+	self prepareBinding.
 	unfinished := {
 		              cancelled.
 		              running.
-		              (session runAsync: rows) }.
+		              (session runAsync: rows).
+		              binding evaluateAsync }.
 	ended state = #completed ifFalse: [ self error: 'A run did not complete' ]
 ]
 
@@ -171,6 +208,7 @@ ORTRestartCheck class >> verify [
 	self refusedUse: [ session metadata ].
 	self refusedUse: [ session close ].
 	self refusedUse: [ self run ].
+	self verifyBinding.
 	self verifyNested.
 	self verifyWork.
 	self refusedUse: [ product evaluateAsync: self endlessProduct ].
@@ -189,6 +227,15 @@ ORTRestartCheck class >> verify [
 	tensor := session := file := nested := product := ended := unfinished := nil.
 	3 timesRepeat: [ Smalltalk garbageCollect ].
 	^ 'The restart check passed'
+]
+
+{ #category : 'private' }
+ORTRestartCheck class >> verifyBinding [
+
+	self refusedUse: [ binding evaluate ].
+	self refusedUse: [ buffer refill: #( 1 2 ) ].
+	self refusedUse: [ sparse values ].
+	binding := buffer := sparse := nil
 ]
 
 { #category : 'private' }
@@ -215,7 +262,7 @@ ORTRestartCheck class >> verifyWork [
 				self error: 'A run went on over the save' ]
 				on: ORTRunCancelledError
 				do: [ :error | error return ] ].
-	(unfinished last: 2) do: [ :each |
+	(unfinished last: 3) do: [ :each |
 			[ each wait ]
 				on: ORTRunCancelledError
 				do: [ :error |

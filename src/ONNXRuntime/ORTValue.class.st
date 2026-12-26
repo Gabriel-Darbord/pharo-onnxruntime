@@ -53,7 +53,7 @@ ORTValue class >> onAddress: anAddress of: aRuntime declaredAs: aValueType [
 ORTValue >> addressFor: aRuntime [
 	"My address for a call of this runtime. The caller holds its mutex."
 
-	handle runtime == aRuntime ifTrue: [ ^ handle address ].
+	handle runtime == aRuntime ifTrue: [ ^ handle readAddress ].
 	self withAddress: [ :address :runtime | address ].
 	ORTInvalidValueError signal:
 		('This {1} was made by another library. Values of two libraries cannot be used together.' format: { self kind })
@@ -142,6 +142,15 @@ ORTValue >> printOn: aStream [
 	self printContentOn: aStream.
 	self isClosed ifTrue: [ aStream nextPutAll: ' closed' ].
 	aStream nextPut: $)
+]
+
+{ #category : 'calling' }
+ORTValue >> storageFor: aRuntime [
+	"Check the library and lifetime, even for an output with no valid result."
+
+	handle runtime == aRuntime ifFalse: [ ORTInvalidValueError signal: 'This value was made by another library' ].
+	handle address.
+	^ handle
 ]
 
 { #category : 'private' }

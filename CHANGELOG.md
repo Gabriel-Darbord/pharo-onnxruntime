@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Read and run sparse matrices in COO, CSR and block sparse storage. See the
+  [kernel limits](docs/sparse.md) and the feature scoring example.
+- [Bind CPU inputs and outputs](docs/binding.md), refill native buffers and
+  reuse them across ordinary and background runs. This also works when a
+  graph returns an input directly. Failed or cancelled runs leave reusable
+  inputs writable and invalidate reserved outputs.
+
 - Call the functions of the C API of ONNX Runtime by name. Their positions are
   generated from the header of the release 1.32.0. An error status becomes a
   Pharo error with its code and message.
@@ -19,9 +26,10 @@
   dictionaries and `nil`, or from an `ORTSequence` and an `ORTMap`. A classifier
   that was converted with `ZipMap` answers its probabilities by name. The declared
   type of an input or an output says what is inside it.
-- Name the place in an input or an output where a value is wrong. An
-  `ORTInvalidValueError` is signaled for a wrong name or a missing input, and
-  `ORTInvalidTensorError` is now a subclass of it.
+- Name the place in an input or an output where a value is wrong. A wrong
+  name, a missing input or an absent value for a required input signals
+  `ORTInvalidValueError`. This includes an `ORTAbsentValue` without a type.
+  `ORTInvalidTensorError` is now a subclass of `ORTInvalidValueError`.
 - Signal an `ORTInvalidStringError` for a string of a model that is not in UTF-8.
 - Run a model in the background with `evaluateAsync:` and `runAsync:`, while the image
   works. The run can be waited for by several processes, with a time limit or without,

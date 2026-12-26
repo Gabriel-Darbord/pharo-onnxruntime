@@ -147,7 +147,9 @@ ORTTypeReader >> shapeOf: aTensorInfo [
 { #category : 'private' }
 ORTTypeReader >> sparseTensorTypeOf: aType [
 
-	^ ORTOtherType named: 'sparse_' , (self tensorTypeOf: aType) description
+	| info |
+	info := self tensorInfoOf: aType.
+	^ ORTSparseTensorType code: (self intFrom: 'GetTensorElementType' of: info) shape: (self shapeOf: info)
 ]
 
 { #category : 'private' }

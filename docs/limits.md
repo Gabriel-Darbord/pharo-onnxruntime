@@ -25,7 +25,11 @@ others:
 - **Custom operators** and libraries of operators.
 - **Tokenizers** and other steps before or after the model. A model for text often
   takes numbers that a tokenizer makes from the text: you must give the numbers.
-- **Sparse tensors and opaque values.** `inputs` and `outputs` name their type.
+- **Sparse storage outside the [matrix formats](sparse.md).** Packed elements
+  smaller than one byte are excluded. The runtime cannot multiply every format.
+- **Preallocated sparse or string outputs.** Ask the [binding](binding.md) to
+  allocate the output on the CPU.
+- **Opaque values.** `inputs` and `outputs` name their type.
   Running a model that needs one, or asking for an output that is one, signals an
   `ORTUnsupportedTypeError`.
 - **Sequences and maps that ONNX Runtime does not have.** A sequence holds tensors

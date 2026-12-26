@@ -256,6 +256,24 @@ ORTTensor >> printContentOn: aStream [
 		print: shape
 ]
 
+{ #category : 'writing' }
+ORTTensor >> refill: aCollection [
+	"Copy a flat collection into my existing native allocation."
+
+	| bytes runtime |
+	type name = #string ifTrue: [ ORTInvalidTensorError signal: 'String tensors cannot be refilled' ].
+	(self class isNested: aCollection) ifFalse: [ ORTInvalidTensorError signal: 'Supply a flat array' ].
+	self class checkShape: shape count: aCollection size.
+	bytes := type encode: aCollection.
+	runtime := handle runtime.
+	runtime complete: [
+			runtime critical: [
+					| destination |
+					destination := handle beginWrite.
+					[ type fill: destination with: bytes of: runtime ] ifCurtailed: [ handle endWrite: false ].
+					handle endWrite: true ] ]
+]
+
 { #category : 'accessing' }
 ORTTensor >> shape [
 
@@ -292,7 +310,8 @@ ORTTensor >> type: anElementType shape: aShape content: anObject in: aRuntime [
 	type := anElementType.
 	shape := Array withAll: aShape.
 	self own: [ self allocateIn: aRuntime ] of: aRuntime.
-	[ type fill: handle address with: anObject of: aRuntime ] ifCurtailed: [ self closeIfOpen ]
+	[ type fill: handle address with: anObject of: aRuntime ] ifCurtailed: [ self closeIfOpen ].
+	type name = #string ifFalse: [ handle enableWriting ]
 ]
 
 { #category : 'accessing' }

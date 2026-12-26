@@ -92,21 +92,26 @@ ORTRun >> cancel [
 
 { #category : 'cancelling' }
 ORTRun >> cancelBecause: aString [
-	"A run that leaves the queue ends before it lets go of its inputs, so nobody sees it out of the queue and not ended."
+	"Mark the cancellation immediately. Only a queued run can end here. Its inputs must be free before I wake the waiters."
 
 	^ queue runtime complete: [
-			  | hasLeft isCancelled |
-			  hasLeft := false.
-			  isCancelled := queue critical: [
-					                 self isFinished ifFalse: [
-							                 self isCancelAsked ifFalse: [
-									                 cancelReason := aString.
-									                 self interrupt ].
-							                 hasLeft := queue remove: self.
-							                 hasLeft ifTrue: [ self endCancelledWith: nil ] ].
-					                 self isCancelAsked ].
-			  hasLeft ifTrue: [ self letGo ].
-			  isCancelled ]
+			  (queue critical: [
+					   (self isFinished or: [ self isCancelAsked ]) ifFalse: [
+							   cancelReason := aString.
+							   self interrupt ].
+					   state = #queued ]) ifTrue: [ self cancelIfQueued ].
+			  self isCancelAsked ]
+]
+
+{ #category : 'private - cancelling' }
+ORTRun >> cancelIfQueued [
+	"Take the runtime lock before the queue lock. If the dispatcher took me in the meantime, it will see the cancellation and finish me itself."
+
+	queue runtime critical: [
+			queue critical: [
+					(queue remove: self) ifTrue: [
+							self letGo.
+							self endCancelledWith: nil ] ] ]
 ]
 
 { #category : 'private - ending' }
@@ -122,7 +127,7 @@ ORTRun >> convert [
 
 	(values isNil or: [ self isCancelAsked ]) ifTrue: [ ^ self ].
 	answersNativeValues ifTrue: [ ^ answer := values ].
-	answer := [ ORTRunFrame convert: values ]
+	answer := [ frame convert: values ]
 		          on: Error
 		          do: [ :error |
 				          failure := error.
@@ -157,25 +162,34 @@ ORTRun >> endCancelledWith: anError [
 ]
 
 { #category : 'private - ending' }
-ORTRun >> endUnlessCancelled [
-	"Answer whether I ended."
+ORTRun >> endUnlessCancelledSharing: retained [
+	"Only a successful native result can expose an alias."
 
 	^ queue critical: [
 			  self isCancelAsked ifFalse: [
-				  failure ifNil: [ self endAs: #completed with: answer ] ifNotNil: [ self endAs: #failed with: failure ] ].
+					  failure
+						  ifNil: [
+								  retained do: [ :each | each share ].
+								  self endAs: #completed with: answer ]
+						  ifNotNil: [ self endAs: #failed with: failure ] ].
 			  self isFinished ]
 ]
 
 { #category : 'private - ending' }
 ORTRun >> finish [
-	"Let go of everything, then end. The race with #cancel is decided here, once. The values that nobody gets are closed before I end, and without the mutex of my queue."
+	"Keep the runtime lock from releasing the inputs until publication, so a writer cannot slip in. Close discarded values outside the queue lock."
 
 	queue runtime complete: [
-			self letGo.
-			answer == values ifFalse: [ self closeValuesOf: values ].
-			self endUnlessCancelled ifFalse: [
-					self closeValuesOf: values.
-					self endCancelledWith: failure ] ]
+			queue runtime critical: [
+					| retained |
+					retained := answersNativeValues
+						            ifTrue: [ handles asArray ]
+						            ifFalse: [ #(  ) ].
+					self letGo.
+					answer == values ifFalse: [ self closeValuesOf: values ].
+					(self endUnlessCancelledSharing: retained) ifFalse: [
+							self closeValuesOf: values.
+							self endCancelledWith: failure ] ] ]
 ]
 
 { #category : 'initialization' }
@@ -290,7 +304,7 @@ ORTRun >> start [
 			options ifNil: [ options := queue runtime addressFrom: [ :out | queue runtime call: 'CreateRunOptions' with: { out } ] ].
 			queue critical: [
 					self isCancelAsked ifFalse: [
-							call := queue runtime table pendingCall: 'Run' with: (frame argumentsWithOptions: options) in: queue worker.
+							call := queue runtime table pendingCall: frame functionName with: (frame argumentsWithOptions: options) in: queue worker.
 							call start.
 							state := #running ] ] ]
 ]

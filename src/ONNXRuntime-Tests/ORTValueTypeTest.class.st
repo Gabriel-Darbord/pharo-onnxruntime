@@ -107,13 +107,16 @@ ORTValueTypeTest >> testShapesThatAreAccepted [
 ]
 
 { #category : 'tests' }
-ORTValueTypeTest >> testTypeThatIsNotSupported [
+ORTValueTypeTest >> testSparseInputRefusesDenseValues [
 	"The model opens and its other parts can be read."
 
 	ORTSession onBytes: ORTTestModels sparseInput do: [ :session |
 			| type |
 			type := session inputs first valueType.
-			self deny: type isSupported.
+			self assert: type isSupported.
+			self assert: session inputs first isSparseTensor.
+			self assert: session inputs first type equals: #float.
+			self assert: session inputs first shape equals: #( 2 2 ).
 			self assert: type description equals: 'sparse_tensor(float)'.
 			self assert: session inputs second shape equals: #( 2 2 ).
 			ORTTensor from: #( #( 1 0 ) #( 0 1 ) ) type: #float do: [ :tensor |
@@ -128,8 +131,8 @@ ORTValueTypeTest >> testTypeThatIsNotSupported [
 									('dense' -> tensor) } ] } do: [ :use |
 							self
 								should: use
-								raise: ORTUnsupportedTypeError
-								whoseDescriptionIncludes: 'input sparse: The type sparse_tensor(float)'
+								raise: ORTInvalidValueError
+								whoseDescriptionIncludes: 'input sparse: It must be sparse_tensor(float)'
 								description: 'It names the input and the type' ] ] ]
 ]
 

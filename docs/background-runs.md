@@ -15,7 +15,9 @@ run wait.   "the same dictionary as #evaluate: answers"
 | `run:`, `run:outputs:` | `runAsync:`, `runAsync:outputs:` |
 
 They take the same arguments, and answer an `ORTRun`. All kinds of values work:
-tensors, sequences, maps, and optional values that are absent.
+dense and sparse tensors, sequences, maps and optional values that are absent.
+A [binding](binding.md) also answers a run with `evaluateAsync`. It reserves
+the buffers before it enters the same queue.
 
 The process of the user interface must not send `wait`, because the windows would
 stop. Fork a process that waits:
@@ -103,6 +105,11 @@ The state of a run changes from `#queued` to `#running`, and then once to
 
 A cancel concerns one run only. The session stays open, and its next run gives the
 right answer.
+
+The run releases its inputs before it reports `#cancelled`, even when it
+never started. Once `awaitEnd` returns or `wait` signals cancellation, a
+waiting process can refill a [reusable input](binding.md) or bind it as an
+output if no other run or reader holds it.
 
 ### How long it takes
 

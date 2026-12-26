@@ -102,6 +102,24 @@ ORTNestedValueTest >> testAbsentOnlyWhereOptional [
 					refuseWith: 'input offset: nil does not fit' ]
 ]
 
+{ #category : 'tests - optional values' }
+ORTNestedValueTest >> testAbsentSequenceWithItemShapes [
+
+	ORTSession onBytes: ORTTestModels sequenceOfPairs do: [ :session |
+			session binding closeAfter: [ :io |
+					| absent inputs message ledger |
+					absent := ORTAbsentValue of: session inputs first valueType.
+					inputs := { ('pairs' -> absent) }.
+					message := 'input pairs: It must be seq(tensor(float)), not an absent value'.
+					ledger := ORTLedgerTable
+						          watch: [
+								          self should: [ session run: inputs ] refuseWith: message.
+								          self should: [ session runAsync: inputs ] refuseWith: message.
+								          self should: [ io bindInput: 'pairs' to: absent ] refuseWith: message ]
+						          failingAt: 1.
+					self deny: ledger callFailed ] ]
+]
+
 { #category : 'tests - sequences' }
 ORTNestedValueTest >> testAtAndDo [
 
@@ -571,4 +589,44 @@ ORTNestedValueTest >> testTheApiItselfRefusesToMakeAnEmptySequence [
 		         arguments: { self needLibrary library file fullName }.
 	self assertCollection: lines includesAll: #( 'CreateValue with 0 members: 1 Number of values should be at least 1.'
 		   'CreateValue with 1 member: 0 OK' )
+]
+
+{ #category : 'tests - optional values' }
+ORTNestedValueTest >> testUntypedAbsenceForOptionalInput [
+
+	ORTSession onBytes: ORTTestModels optionals do: [ :session |
+			| absent inputs |
+			absent := ORTAbsentValue new.
+			inputs := {
+				          ('pair' -> absent).
+				          ('several' -> nil) }.
+			((session run: inputs outputs: #( 'hasPair' )) at: 'hasPair') closeAfter: [ :value | self deny: value asPharoValue ].
+			((session runAsync: inputs outputs: #( 'hasPair' )) wait at: 'hasPair') closeAfter: [ :value | self deny: value asPharoValue ].
+			session binding closeAfter: [ :io |
+					io
+						bindInput: 'pair' to: absent;
+						bindInput: 'several' to: nil;
+						bindOutput: 'hasPair'.
+					self deny: (io evaluate at: 'hasPair') ] ]
+]
+
+{ #category : 'tests - optional values' }
+ORTNestedValueTest >> testUntypedAbsenceForRequiredSparseInput [
+
+	ORTSession onBytes: ORTFeatureScores model do: [ :session |
+			ORTTensor from: #( #( 1 ) #( 2 ) ) type: #float do: [ :weights |
+					session binding closeAfter: [ :io |
+							| absent inputs message ledger |
+							absent := ORTAbsentValue new.
+							inputs := {
+								          ('A' -> absent).
+								          ('B' -> weights) }.
+							message := 'input A: It must be sparse_tensor(float), not an absent value'.
+							ledger := ORTLedgerTable
+								          watch: [
+										          self should: [ session run: inputs ] refuseWith: message.
+										          self should: [ session runAsync: inputs ] refuseWith: message.
+										          self should: [ io bindInput: 'A' to: absent ] refuseWith: message ]
+								          failingAt: 1.
+							self deny: ledger callFailed ] ] ]
 ]

@@ -96,6 +96,14 @@ ORTSession class >> onFile: aFile options: anORTSessionOptions [
 		  yourself
 ]
 
+{ #category : 'binding' }
+ORTSession >> binding [
+
+	^ ORTBinding new
+		  session: self handle: handle;
+		  yourself
+]
+
 { #category : 'initialization' }
 ORTSession >> bytes: aByteArray options: anORTSessionOptions [
 	"The library reads as many bytes as the size says. Only a byte array has them: an ExternalAddress, although it is a subclass, points to memory of an unknown size."
@@ -398,10 +406,12 @@ ORTSession >> run: aDictionary outputs: names [
 	runtime := handle runtime.
 	^ runtime complete: [
 			  runtime critical: [
-					  | frame |
+					  | frame results |
 					  frame := self frameFor: values outputs: names.
 					  runtime call: 'Run' with: (frame argumentsWithOptions: nil).
-					  frame takeOutputs ] ]
+					  results := frame takeOutputs.
+					  values do: [ :each | (each handleFor: runtime) share ].
+					  results ] ]
 ]
 
 { #category : 'running in the background' }
@@ -448,6 +458,7 @@ ORTSession >> valueFrom: anObject for: aString [
 						  ('It must be an ORTValue of the type {1}, not {2}. To give Pharo objects, use #evaluate:.' format: {
 								   type description.
 								   (anObject printStringLimitedTo: 100) }) ].
+			  (value isAbsent and: [ type isOptional not ]) ifTrue: [ type refuse: value inputDescription ].
 			  type check: value.
 			  value ]
 ]

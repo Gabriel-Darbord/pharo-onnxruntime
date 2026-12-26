@@ -25,6 +25,13 @@ jobs:
     timeout-minutes: 30
     continue-on-error: ${{ inputs.optional }}
     env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      ONNXRUNTIME_SINGLE_THREAD: 1
+      ONNXRUNTIME_REFERENCES: ${{ github.workspace }}/references
+      ONNXRUNTIME_STRESS: ${{ inputs.smalltalk == 'Pharo64-14' && '1' || '0' }}
+      ONNXRUNTIME_BENCHMARK: ${{ github.workspace }}/reuse.txt
       ONNXRUNTIME_CASES: ${{ github.workspace }}/operator-cases
       ONNXRUNTIME_REPORT: ${{ github.workspace }}/operator-cases.md
       # The first test that needs the runtime downloads it with ORTDownloader,
@@ -37,6 +44,8 @@ jobs:
       # bits of a result.
       - name: Write the operator cases, with what Python gives
         run: uv run --locked --script scripts/operator_cases.py "$ONNXRUNTIME_CASES"
+      - name: Compare sparse matrices and CPU binding with pinned Python
+        run: uv run --locked --script scripts/sparse_reference.py "$ONNXRUNTIME_REFERENCES"
       - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
         with:
           smalltalk-image: ${{ inputs.smalltalk }}
@@ -46,6 +55,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 20
+      - name: Show ordinary and bound prediction measurements
+        run: |
+          echo '### Median microseconds, peak sampled RSS in bytes and API calls' >> "$GITHUB_STEP_SUMMARY"
+          cat "$ONNXRUNTIME_BENCHMARK" >> "$GITHUB_STEP_SUMMARY"
       - name: Save the image during a run, start it again, and leave it during a run
         run: scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
         timeout-minutes: 5
