@@ -57,6 +57,15 @@ ORTAbsentValue >> closeIfOpen [
 	
 ]
 
+{ #category : 'printing' }
+ORTAbsentValue >> inputDescription [
+	"Only an optional type describes an absent input. An untyped absence has no declaration of its own."
+
+	^ (valueType isNotNil and: [ valueType isOptional ])
+		  ifTrue: [ valueType description ]
+		  ifFalse: [ 'an absent value' ]
+]
+
 { #category : 'testing' }
 ORTAbsentValue >> isAbsent [
 

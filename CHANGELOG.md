@@ -26,9 +26,10 @@
   dictionaries and `nil`, or from an `ORTSequence` and an `ORTMap`. A classifier
   that was converted with `ZipMap` answers its probabilities by name. The declared
   type of an input or an output says what is inside it.
-- Name the place in an input or an output where a value is wrong. An
-  `ORTInvalidValueError` is signaled for a wrong name or a missing input, and
-  `ORTInvalidTensorError` is now a subclass of it.
+- Name the place in an input or an output where a value is wrong. A wrong
+  name, a missing input or an absent value for a required input signals
+  `ORTInvalidValueError`. This includes an `ORTAbsentValue` without a type.
+  `ORTInvalidTensorError` is now a subclass of `ORTInvalidValueError`.
 - Signal an `ORTInvalidStringError` for a string of a model that is not in UTF-8.
 - Run a model in the background with `evaluateAsync:` and `runAsync:`, while the image
   works. The run can be waited for by several processes, with a time limit or without,

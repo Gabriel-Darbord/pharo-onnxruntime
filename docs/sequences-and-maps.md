@@ -95,6 +95,11 @@ sequence close.
 `isAbsent` tells an absent value from the others, and `asPharoValue` copies any
 value to Pharo.
 
+You can pass an `ORTAbsentValue` to an optional input, just like `nil`.
+For a required input, `run:`, `runAsync:` and `bindInput:to:` signal
+`ORTInvalidValueError` with the input name even if the absent value has
+no type of its own.
+
 ### ORTSequence
 
 ```smalltalk

@@ -458,10 +458,7 @@ ORTSession >> valueFrom: anObject for: aString [
 						  ('It must be an ORTValue of the type {1}, not {2}. To give Pharo objects, use #evaluate:.' format: {
 								   type description.
 								   (anObject printStringLimitedTo: 100) }) ].
-			  (value isAbsent and: [ type isOptional not ]) ifTrue: [
-					  type refuse: (value valueType isOptional
-							   ifTrue: [ value valueType description ]
-							   ifFalse: [ 'an absent value' ]) ].
+			  (value isAbsent and: [ type isOptional not ]) ifTrue: [ type refuse: value inputDescription ].
 			  type check: value.
 			  value ]
 ]
