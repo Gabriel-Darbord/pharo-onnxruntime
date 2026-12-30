@@ -1,5 +1,5 @@
 "
-I am signaled when somebody waited for an ORTRun as long as they wanted. The run itself goes on: wait again, or cancel it.
+I am signaled when somebody waited for an ORTRun or an ORTOpening as long as they wanted. The work itself goes on: wait again, or cancel it.
 
 Example:
 

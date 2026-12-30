@@ -1,5 +1,5 @@
 "
-I am a function table that writes down each native object that the library gives, and strikes it out when it is released. What is left was not released. I also count the releases made by another process than the one that I watch and the one of the run queue: the one that finalizes forgotten objects is another one, so nobody can take its work for a good cleanup.
+I am a function table that writes down each native object that the library gives, and strikes it out when it is released. What is left was not released. I also count the releases made by another process than the one that I watch and the ones of the run queues: the one that finalizes forgotten objects is another one, so nobody can take its work for a good cleanup.
 
 I can make one call fail, to check what is released when something goes wrong halfway.
 
@@ -133,9 +133,12 @@ ORTLedgerTable >> noteObjectAt: anInteger from: aName [
 
 { #category : 'private' }
 ORTLedgerTable >> noteReleaseOf: anInteger by: aName [
+	"The processes of the queues have names that begin like this."
 
+	| process |
 	aName = 'ReleaseStatus' ifTrue: [ ^ self ].
-	(Processor activeProcess == watchedProcess or: [ Processor activeProcess name = 'ONNX Runtime runs' ]) ifFalse: [
+	process := Processor activeProcess.
+	(process == watchedProcess or: [ process name beginsWith: 'ONNX Runtime ' ]) ifFalse: [
 		releasesElsewhere := releasesElsewhere + 1 ].
 	live removeKey: anInteger ifAbsent: [ wrongReleases add: aName ]
 ]

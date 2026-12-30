@@ -37,6 +37,21 @@ ORTSessionOptions >> checkThreads: aNumber [
 		ORTError signal: ('A number of threads is an integer, 0 or more, not {1}' format: { aNumber printString }) ]
 ]
 
+{ #category : 'calling' }
+ORTSessionOptions >> createIn: aRuntime [
+	"The address of native options that say what I say. The caller releases them."
+
+	| address |
+	(self isSingleThreadAsked and: [ intraOpThreads ~= 1 or: [ interOpThreads ~= 1 ] ]) ifTrue: [
+			^ self copy
+				  intraOpThreads: 1;
+				  interOpThreads: 1;
+				  createIn: aRuntime ].
+	address := aRuntime addressFrom: [ :out | aRuntime call: 'CreateSessionOptions' with: { out } ].
+	[ self setAllAt: address in: aRuntime ] ifCurtailed: [ aRuntime call: 'ReleaseSessionOptions' with: { address } ].
+	^ address
+]
+
 { #category : 'private' }
 ORTSessionOptions >> executionMode [
 	"More than one thread between operators is of use only in the parallel mode."
@@ -48,40 +63,6 @@ ORTSessionOptions >> executionMode [
 				   ifTrue: [ 'ORT_PARALLEL' ]
 				   ifFalse: [ 'ORT_SEQUENTIAL' ])
 		  in: 'ExecutionMode'
-]
-
-{ #category : 'calling' }
-ORTSessionOptions >> in: aRuntime do: aBlock [
-	"Evaluate the block with the address of native options that say what I say."
-
-	(OSEnvironment current at: 'ONNXRUNTIME_SINGLE_THREAD' ifAbsent: [ '0' ]) = '1' ifTrue: [
-			(intraOpThreads = 1 and: [ interOpThreads = 1 ]) ifFalse: [
-					^ (self copy
-						   intraOpThreads: 1;
-						   interOpThreads: 1;
-						   yourself) in: aRuntime do: aBlock ] ].
-	^ aRuntime
-		  use: [ :out | aRuntime call: 'CreateSessionOptions' with: { out } ]
-		  releasedBy: 'ReleaseSessionOptions'
-		  during: [ :address |
-				  self
-					  set: 'SetIntraOpNumThreads'
-					  to: intraOpThreads
-					  at: address
-					  in: aRuntime;
-					  set: 'SetInterOpNumThreads'
-					  to: interOpThreads
-					  at: address
-					  in: aRuntime;
-					  set: 'SetSessionExecutionMode'
-					  to: self executionMode
-					  at: address
-					  in: aRuntime;
-					  set: 'SetSessionGraphOptimizationLevel'
-					  to: self levelCode
-					  at: address
-					  in: aRuntime.
-				  aBlock value: address ]
 ]
 
 { #category : 'accessing' }
@@ -110,6 +91,13 @@ ORTSessionOptions >> intraOpThreads: aNumber [
 
 	self checkThreads: aNumber.
 	intraOpThreads := aNumber
+]
+
+{ #category : 'testing' }
+ORTSessionOptions >> isSingleThreadAsked [
+	"The environment can ask it for every session, whatever its options say."
+
+	^ (OSEnvironment current at: 'ONNXRUNTIME_SINGLE_THREAD' ifAbsent: [ '0' ]) = '1'
 ]
 
 { #category : 'private' }
@@ -153,4 +141,26 @@ ORTSessionOptions >> set: aFunction to: aNumber at: anAddress in: aRuntime [
 	aRuntime call: aFunction with: {
 			anAddress.
 			aNumber }
+]
+
+{ #category : 'private' }
+ORTSessionOptions >> setAllAt: anAddress in: aRuntime [
+
+	self
+		set: 'SetIntraOpNumThreads'
+		to: intraOpThreads
+		at: anAddress
+		in: aRuntime;
+		set: 'SetInterOpNumThreads'
+		to: interOpThreads
+		at: anAddress
+		in: aRuntime;
+		set: 'SetSessionExecutionMode'
+		to: self executionMode
+		at: anAddress
+		in: aRuntime;
+		set: 'SetSessionGraphOptimizationLevel'
+		to: self levelCode
+		at: anAddress
+		in: aRuntime
 ]

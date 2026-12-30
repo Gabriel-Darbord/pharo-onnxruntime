@@ -1,5 +1,5 @@
 "
-I am signaled to whoever waits for an ORTRun that was cancelled. The session is as before, and can run again.
+I am signaled to whoever waits for an ORTRun or an ORTOpening that was cancelled. After a run, the session is as before, and can run again. After an opening, there is no session, and nothing to close.
 
 Example:
 
@@ -25,25 +25,26 @@ Class {
 	#tag : 'Errors'
 }
 
+{ #category : 'initialization' }
+ORTRunCancelledError >> description: aString hasStarted: aBoolean runtimeError: anError reason: anotherString [
+	"The first string names the work, and the last one says why it was cancelled. That one can be empty."
+
+	hasStarted := aBoolean.
+	runtimeError := anError.
+	self messageText: (String streamContents: [ :stream |
+				 stream << 'The ' << aString << ' was cancelled '.
+				 stream nextPutAll: (hasStarted
+						  ifFalse: [ 'before it started' ]
+						  ifTrue: [ runtimeError ifNil: [ 'after ONNX Runtime had done its work' ] ifNotNil: [ 'while ONNX Runtime was working' ] ]).
+				 anotherString ifNotEmpty: [ stream << ': ' << anotherString ].
+				 stream nextPut: $. ])
+]
+
 { #category : 'testing' }
 ORTRunCancelledError >> hasStarted [
 	"Whether ONNX Runtime had begun the work."
 
 	^ hasStarted
-]
-
-{ #category : 'initialization' }
-ORTRunCancelledError >> hasStarted: aBoolean runtimeError: anError reason: aString [
-
-	hasStarted := aBoolean.
-	runtimeError := anError.
-	self messageText: (String streamContents: [ :stream |
-				 stream nextPutAll: 'The run was cancelled '.
-				 stream nextPutAll: (hasStarted
-						  ifFalse: [ 'before it started' ]
-						  ifTrue: [ runtimeError ifNil: [ 'after ONNX Runtime had done its work' ] ifNotNil: [ 'while ONNX Runtime was working' ] ]).
-				 aString ifNotEmpty: [ stream << ': ' << aString ].
-				 stream nextPut: $. ])
 ]
 
 { #category : 'accessing' }

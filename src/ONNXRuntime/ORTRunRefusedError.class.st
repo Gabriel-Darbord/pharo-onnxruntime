@@ -1,5 +1,5 @@
 "
-I am signaled when an ORTRunQueue takes no more runs: it is full, or the image is about to be saved or to quit. Nothing was started, and nothing is left to release. My message says which one it is.
+I am signaled when an ORTRunQueue takes no more work: it has as many runs as it may have, or the image is about to be saved or to quit. The openings of models have no limit, so only the second one refuses them. Nothing was started, and nothing is left to release. My message says which one it is.
 
 Example:
 

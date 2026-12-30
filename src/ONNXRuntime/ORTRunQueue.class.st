@@ -1,28 +1,30 @@
 "
-I make the runs of an ORTRuntime one after the other, in the order in which they came, in one native thread beside the one of the image. ONNX Runtime itself shares the work of a run between threads of its own.
+I give the tasks of an ORTRuntime to one native thread beside the one of the image, one after the other, in the order in which they came. A runtime has two of me: one for the runs of models, each an ORTRun, and one for the openings, each an ORTOpening. So a long run does not delay the opening of a model, nor the other way round. ONNX Runtime itself shares the work of a run between threads of its own.
 
-I take only so many runs. When I am full, the next one signals an ORTRunRefusedError. Cancel a run that is no longer useful to make room: one that did not start leaves at once.
+I take only so many runs. When I am full, the next one signals an ORTRunRefusedError. Cancel a run that is no longer useful to make room: one that did not start leaves at once. There is no limit for the openings.
 
 Example:
 
 	ORTRuntime current runQueue capacity: 4.
-	ORTRuntime current runQueue size. """"0""""
+	ORTRuntime current runQueue size. ""0""
 
-A process of the image gives the runs to the native thread and reads what they answer. It exists only as long as there are runs, and another one goes on when it is terminated.
+A process of the image gives the tasks to the native thread and reads what they answer. It exists only as long as there are tasks, and another one goes on when it is terminated.
 
-No run survives the process of the image. Before the image is saved or quits, my class cancels them all, waits until ONNX Runtime gave up the work, and takes no others. After a save, I take runs again.
+No task survives the process of the image. Before the image is saved or quits, my class cancels them all, waits until ONNX Runtime gave up the work, and takes no others. After a save, I take tasks again.
 
 Instance variables:
 - runtime: the ORTRuntime that has me
-- mutex: held while a run or my list changes, and never while ONNX Runtime works
-- worker: the TFWorker with the native thread, made for the first run
-- runs: the runs that did not start, the oldest first
-- current: the run that started, or nil
-- capacity: how many runs I take that did not end
-- dispatcher: the process that makes the runs, or nil when there are none
+- name: the name of my process and of the native thread
+- priority: the one of my process
+- mutex: held while a task or my list changes, and never while ONNX Runtime works
+- worker: the TFWorker with the native thread, made for the first task
+- runs: the tasks that did not start, the oldest first
+- current: the task that started, or nil
+- capacity: how many tasks I take that did not end, or nil without a limit
+- dispatcher: the process that does the tasks, or nil when there are none
 
 Class-side variables:
-- busyQueues: the queues that have a run, so that no run is forgotten
+- busyQueues: the queues that have a task, so that none is forgotten
 - busyMutex: held while they change
 - isAccepting: false while the image is being saved or quits
 "
@@ -36,7 +38,9 @@ Class {
 		'runs',
 		'current',
 		'capacity',
-		'dispatcher'
+		'dispatcher',
+		'name',
+		'priority'
 	],
 	#classInstVars : [
 		'busyQueues',
@@ -139,6 +143,24 @@ ORTRunQueue >> add: aRun [
 			  refusal ]
 ]
 
+{ #category : 'initialization' }
+ORTRunQueue >> beForOpenings [
+	"What is left to do in the image is short. My process has the priority of the user interface, as the one that waits in #onFile: most often has: a process below them, which works for long, does not delay the end."
+
+	name := 'ONNX Runtime openings'.
+	priority := Processor userSchedulingPriority.
+	capacity := nil
+]
+
+{ #category : 'initialization' }
+ORTRunQueue >> beForRuns [
+	"My process is below the priority of the user interface, so that long results do not stop it while they are read."
+
+	name := 'ONNX Runtime runs'.
+	priority := Processor userBackgroundPriority.
+	capacity := 16
+]
+
 { #category : 'runs' }
 ORTRunQueue >> cancelAllBecause: aString [
 	"Answer the runs, which end as soon as ONNX Runtime returns."
@@ -157,7 +179,7 @@ ORTRunQueue >> capacity [
 
 { #category : 'accessing' }
 ORTRunQueue >> capacity: anInteger [
-	"How many runs I take that did not end, the one that ONNX Runtime works on among them. Each of them keeps its inputs in memory."
+	"How many tasks I take that did not end, the one that ONNX Runtime works on among them. Each run keeps its inputs in memory. Nil sets no limit."
 
 	capacity := anInteger
 ]
@@ -190,7 +212,7 @@ ORTRunQueue >> initialize [
 	super initialize.
 	mutex := ORTMutex new.
 	runs := OrderedCollection new.
-	capacity := 16
+	self beForRuns
 ]
 
 { #category : 'private - process' }
@@ -216,18 +238,20 @@ ORTRunQueue >> printOn: aStream [
 	super printOn: aStream.
 	aStream
 		nextPut: $(;
-		print: self size;
-		nextPutAll: ' of ';
-		print: capacity;
-		nextPut: $)
+		print: self size.
+	capacity ifNotNil: [
+			aStream
+				nextPutAll: ' of ';
+				print: capacity ].
+	aStream nextPut: $)
 ]
 
 { #category : 'private' }
 ORTRunQueue >> refusal [
-	"Why I take no run now, or nil."
+	"Why I take no task now, or nil."
 
-	self class isAccepting ifFalse: [ ^ 'The image is being saved or quits, and takes no run now.' ].
-	self size >= capacity ifTrue: [
+	self class isAccepting ifFalse: [ ^ 'The image is being saved or quits. No run and no opening of a model can start now.' ].
+	(capacity isNotNil and: [ self size >= capacity ]) ifTrue: [
 		^ 'There are already {1} runs that did not end. Wait for one, or cancel one.' format: { self size } ].
 	^ nil
 ]
@@ -271,19 +295,19 @@ ORTRunQueue >> size [
 
 { #category : 'private - process' }
 ORTRunQueue >> startDispatcher [
-	"The caller holds my mutex. The process has a higher priority at first, so it begins at once, and then waits for the mutex: once it began, it cannot be terminated without a successor. Then it goes below the priority of the user interface, so that long results do not stop it while they are read. It must not change its priority itself: Pharo would resume it from another process, also when it was terminated meanwhile.
-	The process belongs to the image and not to the test that asks for the first run: a test ends every process that it started."
+	"The caller holds my mutex. The process has a higher priority at first, so it begins at once, and then waits for the mutex: once it began, it cannot be terminated without a successor. Then it goes to its own priority. It must not change its priority itself: Pharo would resume it from another process, also when it was terminated meanwhile.
+	The process belongs to the image and not to the test that asks for the first task: a test ends every process that it started."
 
 	DefaultExecutionEnvironment beActiveDuring: [
 			| process |
 			process := [ [ [ self performNext ] whileTrue ] ifCurtailed: [ self replaceDispatcher: process ] ] newProcess.
 			process
-				name: 'ONNX Runtime runs';
+				name: name;
 				priority: (Processor activePriority + 1 min: Processor highestPriority).
 			dispatcher := process ].
 	dispatcher
 		resume;
-		priority: Processor userBackgroundPriority
+		priority: priority
 ]
 
 { #category : 'accessing' }
@@ -298,9 +322,12 @@ ORTRunQueue >> unfinishedRuns [
 
 { #category : 'runs' }
 ORTRunQueue >> worker [
-	"The native thread, made for the first run."
+	"The native thread, made for the first task. Pharo answers the same worker to everybody who gives the same name, even while the garbage collector releases it for a runtime of before. So nobody else has my name."
 
-	worker ifNil: [ worker := TFWorker named: 'ONNX Runtime' ].
+	worker ifNil: [
+			worker := TFWorker named: ('{1} {2}' format: {
+						           name.
+						           UUID new asString }) ].
 	worker ensureInitialized.
 	^ worker
 ]

@@ -29,6 +29,11 @@ These messages stop the whole image until the run ends. #evaluateAsync: and #run
 	run := session evaluateAsync: { 'x' -> #( #( 1 2 ) #( 3 4 ) ) }.
 	run wait
 
+The opening of a large model takes a while. #onFile: and #onBytes: stop only the process that sends them, and the others go on. #onFileAsync: and #onBytesAsync: answer an ORTOpening at once, for a process that must not stop either, such as the one of the user interface:
+
+	opening := ORTSession onFileAsync: 'model.onnx'.
+	session := opening wait
+
 Once I am closed, running me signals an ORTClosedError, and so does closing me again. It is the same after the image was saved and started again. #reopen opens my file again.
 
 Instance variables:
@@ -69,10 +74,22 @@ ORTSession class >> onBytes: aByteArray do: aBlock [
 
 { #category : 'instance creation' }
 ORTSession class >> onBytes: aByteArray options: anORTSessionOptions [
+	"The process that sends this waits until the model is open. The others go on. The bytes are not copied: nobody may change them meanwhile."
 
-	^ self new
-		  bytes: aByteArray options: anORTSessionOptions;
-		  yourself
+	^ (self onBytesAsync: aByteArray options: anORTSessionOptions) waitOrDiscard
+]
+
+{ #category : 'opening in the background' }
+ORTSession class >> onBytesAsync: aByteArray [
+
+	^ self onBytesAsync: aByteArray options: ORTSessionOptions new
+]
+
+{ #category : 'opening in the background' }
+ORTSession class >> onBytesAsync: aByteArray options: anORTSessionOptions [
+	"The same as #onFileAsync:options:. The bytes are not copied: do not change them before the opening ended."
+
+	^ self new openBytes: aByteArray options: anORTSessionOptions
 ]
 
 { #category : 'instance creation' }
@@ -90,10 +107,22 @@ ORTSession class >> onFile: aFile do: aBlock [
 
 { #category : 'instance creation' }
 ORTSession class >> onFile: aFile options: anORTSessionOptions [
+	"The process that sends this waits until the model is open. The others go on."
 
-	^ self new
-		  file: aFile asFileReference options: anORTSessionOptions;
-		  yourself
+	^ (self onFileAsync: aFile options: anORTSessionOptions) waitOrDiscard
+]
+
+{ #category : 'opening in the background' }
+ORTSession class >> onFileAsync: aFile [
+
+	^ self onFileAsync: aFile options: ORTSessionOptions new
+]
+
+{ #category : 'opening in the background' }
+ORTSession class >> onFileAsync: aFile options: anORTSessionOptions [
+	"Answer at once an ORTOpening. Its message #wait answers the session, or signals what went wrong."
+
+	^ self new openFile: aFile asFileReference options: anORTSessionOptions
 ]
 
 { #category : 'binding' }
@@ -102,22 +131,6 @@ ORTSession >> binding [
 	^ ORTBinding new
 		  session: self handle: handle;
 		  yourself
-]
-
-{ #category : 'initialization' }
-ORTSession >> bytes: aByteArray options: anORTSessionOptions [
-	"The library reads as many bytes as the size says. Only a byte array has them: an ExternalAddress, although it is a subclass, points to memory of an unknown size."
-
-	(aByteArray isMemberOf: ByteArray) ifFalse: [
-		ORTError signal: ('The bytes of a model must be a ByteArray, not {1}.' format: { (aByteArray printStringLimitedTo: 100) }) ].
-	options := anORTSessionOptions.
-	self openWith: [ :runtime :address :out |
-			runtime call: 'CreateSessionFromArray' with: {
-					runtime environment.
-					aByteArray.
-					aByteArray size.
-					address.
-					out } ]
 ]
 
 { #category : 'private' }
@@ -155,7 +168,13 @@ ORTSession >> close [
 ORTSession >> closeAfter: aBlock [
 	"Evaluate the block with me, then close me, unless the block did it."
 
-	^ [ aBlock value: self ] ensure: [ handle releaseIfOpen ]
+	^ [ aBlock value: self ] ensure: [ self closeIfOpen ]
+]
+
+{ #category : 'closing' }
+ORTSession >> closeIfOpen [
+
+	handle releaseIfOpen
 ]
 
 { #category : 'running' }
@@ -188,14 +207,6 @@ ORTSession >> evaluateAsync: aDictionary outputs: names [
 ORTSession >> file [
 
 	^ file
-]
-
-{ #category : 'initialization' }
-ORTSession >> file: aFileReference options: anORTSessionOptions [
-
-	file := aFileReference.
-	options := anORTSessionOptions.
-	self openFile
 ]
 
 { #category : 'private' }
@@ -232,11 +243,11 @@ ORTSession >> infoOf: aKind at: index address: anAddress runtime: aRuntime [
 		  yourself
 ]
 
-{ #category : 'private' }
-ORTSession >> infosOf: aKind [
-	"The functions of the C API come in groups with the same names: for the inputs, for the inputs with a default value, which it calls overridable initializers, and for the outputs."
+{ #category : 'private - opening' }
+ORTSession >> infosOf: aKind at: anORTHandle [
+	"An old model can have thousands of inputs with a default value, so let other processes work between two of them."
 
-	^ self withAddress: [ :address :runtime |
+	^ anORTHandle holdDuring: [ :address :runtime |
 			  | count |
 			  count := runtime sizeFrom: [ :out |
 					           runtime call: ('SessionGet{1}Count' format: { aKind }) with: {
@@ -244,6 +255,7 @@ ORTSession >> infosOf: aKind [
 							           out } ].
 			  (0 to: count - 1)
 				  collect: [ :index |
+						  Processor yield.
 						  self
 							  infoOf: aKind
 							  at: index
@@ -306,31 +318,58 @@ ORTSession >> metadata [
 				  during: [ :metadata | ORTModelMetadata at: metadata of: runtime ] ]
 ]
 
-{ #category : 'private' }
-ORTSession >> openFile [
+{ #category : 'private - opening' }
+ORTSession >> openBytes: aByteArray options: anORTSessionOptions [
+	"The library reads as many bytes as the size says. Only a byte array has them: an ExternalAddress, although it is a subclass, points to memory of an unknown size."
 
-	self openWith: [ :runtime :address :out |
-			runtime call: 'CreateSession' with: {
-					runtime environment.
-					(runtime pathFrom: file).
-					address.
-					out } ]
+	(aByteArray isMemberOf: ByteArray) ifFalse: [
+		ORTError signal: ('The bytes of a model must be a ByteArray, not {1}.' format: { (aByteArray printStringLimitedTo: 100) }) ].
+	options := anORTSessionOptions.
+	^ self
+		  openWith: 'CreateSessionFromArray'
+		  source: {
+				  aByteArray.
+				  aByteArray size }
+		  in: ORTRuntime current
 ]
 
-{ #category : 'private' }
-ORTSession >> openWith: aBlock [
-	"The block takes the runtime, the address of the options and where to write the address of the session."
+{ #category : 'private - opening' }
+ORTSession >> openFile [
 
 	| runtime |
 	runtime := ORTRuntime current.
-	runtime critical: [
-			handle := options in: runtime do: [ :address |
-					          runtime
-						          own: [ runtime addressFrom: [ :out | aBlock value: runtime value: address value: out ] ]
-						          releasedBy: 'ReleaseSession'
-						          named: 'session'
-						          for: self ].
-			[ self readInputsAndOutputs ] ifCurtailed: [ handle releaseIfOpen ] ]
+	^ self openWith: 'CreateSession' source: { (runtime pathFrom: file) } in: runtime
+]
+
+{ #category : 'private - opening' }
+ORTSession >> openFile: aFileReference options: anORTSessionOptions [
+
+	file := aFileReference.
+	options := anORTSessionOptions.
+	^ self openFile
+]
+
+{ #category : 'private - opening' }
+ORTSession >> openWith: aFunctionName source: arguments in: aRuntime [
+	"Answer the ORTOpening, which is in the queue already."
+
+	^ ORTOpening new
+		  session: self
+		  function: aFunctionName
+		  source: arguments
+		  runtime: aRuntime;
+		  submit;
+		  yourself
+]
+
+{ #category : 'private - opening' }
+ORTSession >> openedAt: anORTHandle with: infos [
+	"The model is open. The infos are what #valueInfosAt: answered."
+
+	handle := anORTHandle.
+	inputs := infos at: 1.
+	inputsWithDefault := infos at: 2.
+	outputs := infos at: 3
 ]
 
 { #category : 'accessing' }
@@ -365,14 +404,6 @@ ORTSession >> printOn: aStream [
 ]
 
 { #category : 'private' }
-ORTSession >> readInputsAndOutputs [
-
-	inputs := self infosOf: 'Input'.
-	inputsWithDefault := self infosOf: 'OverridableInitializer'.
-	outputs := self infosOf: 'Output'
-]
-
-{ #category : 'private' }
 ORTSession >> refuseName: aString among: infos called: aKind [
 
 	ORTInvalidValueError signal: ('The model has no {1} named {2}. It has: {3}' format: {
@@ -383,11 +414,11 @@ ORTSession >> refuseName: aString among: infos called: aKind [
 
 { #category : 'closing' }
 ORTSession >> reopen [
-	"Open my file again, after I was closed or the image was started again."
+	"Open my file again, after I was closed or the image was started again. The process that sends this waits, and the others go on."
 
 	file ifNil: [ ORTClosedError signal: 'This session was opened from bytes: give them again to a new session.' ].
-	handle releaseIfOpen.
-	self openFile
+	self closeIfOpen.
+	self openFile waitOrDiscard
 ]
 
 { #category : 'running' }
@@ -461,6 +492,13 @@ ORTSession >> valueFrom: anObject for: aString [
 			  (value isAbsent and: [ type isOptional not ]) ifTrue: [ type refuse: value inputDescription ].
 			  type check: value.
 			  value ]
+]
+
+{ #category : 'private - opening' }
+ORTSession >> valueInfosAt: anORTHandle [
+	"What the model says of its inputs, of its inputs with a default value, and of its outputs. The functions of the C API come in groups with the same names for them. It calls the inputs with a default value overridable initializers."
+
+	^ #( 'Input' 'OverridableInitializer' 'Output' ) collect: [ :kind | self infosOf: kind at: anORTHandle ]
 ]
 
 { #category : 'private' }

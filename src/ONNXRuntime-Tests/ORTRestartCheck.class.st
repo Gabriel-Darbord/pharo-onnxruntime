@@ -17,7 +17,7 @@ Class-side variables:
 - file: the model of the session
 - product: a session with a model that would run for days
 - ended: a run with native results that nobody closed
-- unfinished: a run that was cancelled long before the save, one that ONNX Runtime works on during the save, and one in the queue
+- unfinished: a run that was cancelled long before the save, one that ONNX Runtime works on during the save, two in the queue, the opening of a model that goes on during the save, and one that waits for its turn
 "
 Class {
 	#name : 'ORTRestartCheck',
@@ -175,11 +175,11 @@ ORTRestartCheck class >> say: aString [
 
 { #category : 'private' }
 ORTRestartCheck class >> startWork [
+	"The work that is under way when the image is saved or left."
 
 	| cancelled running rows |
 	product := ORTSession onBytes: ORTTestModels repeatedProduct.
-	cancelled := product evaluateAsync: self endlessProduct.
-	[ cancelled hasStarted ] whileFalse: [ 1 milliSecond wait ].
+	cancelled := self started: (product evaluateAsync: self endlessProduct).
 	cancelled cancel.
 	cancelled awaitEnd.
 	rows := {
@@ -187,15 +187,24 @@ ORTRestartCheck class >> startWork [
 		        ('b' -> tensor) }.
 	ended := session runAsync: rows.
 	ended awaitEnd.
-	running := product evaluateAsync: self endlessProduct.
-	[ running hasStarted ] whileFalse: [ 1 milliSecond wait ].
+	ended state = #completed ifFalse: [ self error: 'A run did not complete' ].
+	running := self started: (product evaluateAsync: self endlessProduct).
 	self prepareBinding.
 	unfinished := {
 		              cancelled.
 		              running.
 		              (session runAsync: rows).
-		              binding evaluateAsync }.
-	ended state = #completed ifFalse: [ self error: 'A run did not complete' ]
+		              binding evaluateAsync.
+		              (self started: (ORTSession onBytesAsync: ORTTestModels slowToOpen)).
+		              (ORTSession onBytesAsync: ORTTestModels slowToOpen) }
+]
+
+{ #category : 'private' }
+ORTRestartCheck class >> started: aTask [
+	"The same task, once ONNX Runtime works on it."
+
+	[ aTask hasStarted ] whileFalse: [ 1 milliSecond wait ].
+	^ aTask
 ]
 
 { #category : 'checking' }
@@ -254,21 +263,21 @@ ORTRestartCheck class >> verifyNested [
 
 { #category : 'private' }
 ORTRestartCheck class >> verifyWork [
-	"The runs of before were cancelled, and say so at once. A new run answers what Python answers."
+	"The runs and the openings of before were cancelled, and say so at once. A new run answers what Python answers."
 
 	unfinished do: [ :each |
 			[
 				each waitAtMost: 1 second.
-				self error: 'A run went on over the save' ]
+				self error: 'Work went on over the save' ]
 				on: ORTRunCancelledError
 				do: [ :error | error return ] ].
-	(unfinished last: 3) do: [ :each |
+	unfinished allButFirstDo: [ :each |
 			[ each wait ]
 				on: ORTRunCancelledError
 				do: [ :error |
 						(error messageText includesSubstring: 'the image was saved or quit') ifFalse: [
 							self error: 'It does not say why: ' , error messageText ] ] ].
-	ORTRunQueue busyQueues ifNotEmpty: [ self error: 'A queue from before still has a run' ].
+	ORTRunQueue busyQueues ifNotEmpty: [ self error: 'A queue from before still has work' ].
 	ORTSession onBytes: ORTTestModels squares do: [ :squares |
 			((squares evaluateAsync: { ('X' -> #( #( 1 2 ) #( 3 4 ) #( 5 6 ) )) }) waitAtMost: 1 minute)
 			= { ('Y' -> #( #( 1.0 4.0 ) #( 9.0 16.0 ) #( 25.0 36.0 ) )) } asOrderedDictionary ifFalse: [

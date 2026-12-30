@@ -322,6 +322,23 @@ def models():
         [tensor("largest", FLOAT, [])],
     )
 
+    # Takes long to open: ONNX Runtime computes what depends on no input while it
+    # opens a model, here a chain of products of large matrices. It looks at a
+    # cancel after all of them. Each number stays 1/2000, so "y" is "x" plus that.
+    share = helper.make_tensor("share", FLOAT, [1], [1 / 2000])
+    yield "slowToOpen", model(
+        "slow_to_open",
+        [
+            node("ConstantOfShape", ["shape"], ["0"], value=share),
+            *(node("MatMul", [str(index), "0"], [str(index + 1)]) for index in range(4)),
+            node("ReduceMax", ["4"], ["largest"], keepdims=0),
+            node("Add", ["x", "largest"], ["y"]),
+        ],
+        [tensor("x", FLOAT, [])],
+        [tensor("y", FLOAT, [])],
+        initializer=[helper.make_tensor("shape", INT64, [2], [2000, 2000])],
+    )
+
     # Squares its input "X" of the shape 3 x 2 into "Y".
     yield "squares", onnx.load_from_string(base64.b64decode(MUL_1))
 

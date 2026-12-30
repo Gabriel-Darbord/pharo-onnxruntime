@@ -1,9 +1,9 @@
 #!/bin/sh
-# Saves an image with open sessions, tensors, sequences and maps, while a run
-# goes on, and starts it again. Checks that each one signals an error, that what
-# was read from them is still there, that the runs were cancelled, that a new one
-# works, and that a session opens its file again. Then leaves an image during a
-# run.
+# Saves an image with open sessions, tensors, sequences and maps, while a model
+# runs and another one opens, and starts it again. Checks that each one signals an
+# error, that what was read from them is still there, that the runs and the
+# openings were cancelled, that a new one works, and that a session opens its file
+# again. Then leaves an image during such work.
 #
 #     scripts/check_restart.sh <vm> <image>
 #
@@ -37,18 +37,18 @@ fresh() {
 cd "$directory"
 trap 'rm -f "$copy.image" "$copy.changes"' EXIT
 
-echo "== Save and quit during a run, then start again"
+echo "== Save and quit during the work, then start again"
 fresh
 pharo eval --save "ORTRestartCheck prepare"
 pharo eval "ORTRestartCheck verify"
 
-echo "== Save during a run and go on, then start the saved image"
+echo "== Save during the work and go on, then start the saved image"
 fresh
 pharo eval "ORTRestartCheck saveAndGoOn"
 # The saved image goes on by itself, and ends before this does.
 pharo eval "30 seconds wait. Smalltalk exit: 1"
 
-echo "== Leave during a run"
+echo "== Leave during the work"
 fresh
 pharo eval "ORTRestartCheck leaveBy: [ Smalltalk snapshot: false andQuit: true ]"
 pharo eval "ORTRestartCheck leaveBy: [ Smalltalk exit: 0 ]"

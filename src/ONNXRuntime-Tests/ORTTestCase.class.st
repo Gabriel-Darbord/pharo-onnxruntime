@@ -22,6 +22,21 @@ ORTTestCase class >> isAbstract [
 	^ self == ORTTestCase
 ]
 
+{ #category : 'private' }
+ORTTestCase >> assertBalanced: aLedger [
+
+	self assertEmpty: aLedger live.
+	self assertEmpty: aLedger wrongReleases
+]
+
+{ #category : 'private' }
+ORTTestCase >> collectGarbage [
+
+	3 timesRepeat: [
+			Smalltalk garbageCollect.
+			20 milliSeconds wait ]
+]
+
 { #category : 'testing' }
 ORTTestCase >> isOnContinuousIntegration [
 
@@ -133,6 +148,13 @@ ORTTestCase >> skipFor: aReason [
 
 	self isOnContinuousIntegration ifTrue: [ self fail: aReason ].
 	self skip: aReason
+]
+
+{ #category : 'private' }
+ORTTestCase >> waitUntilRunning: aRun [
+
+	[ aRun state = #queued ] whileTrue: [ 1 milliSecond wait ].
+	self assert: aRun state equals: #running
 ]
 
 { #category : 'running' }

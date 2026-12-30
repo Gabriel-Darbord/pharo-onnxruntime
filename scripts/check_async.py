@@ -6,7 +6,7 @@
 #   "numpy==2.5.5",
 # ]
 # ///
-"""Watch a Pharo image from outside while it runs models, and compare with Python.
+"""Watch a Pharo image from outside while it runs and opens models, and compare with Python.
 
     uv run --locked --script scripts/check_async.py <vm> <image> [options]
 
@@ -30,6 +30,9 @@ What is checked:
 - A run to its end, one that is cancelled before it starts, and one that is
   cancelled while it works, in Python and in Pharo.
 - The memory of the VM over batches of runs.
+- The opening of a model of 512 MiB, once in the thread of the image, as the
+  library did it before, and then with `onFile:`. A process of the image ticks
+  every 10 ms. With `onFile:` it must never be more than 100 ms late.
 
 It prints Markdown, and fails when something is not as it must be.
 """
@@ -56,6 +59,7 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import numpy as np
 import onnxruntime as ort
+from onnx import TensorProto, helper
 
 sys.dont_write_bytecode = True
 import test_models
@@ -69,6 +73,8 @@ WINDOWS = sys.platform == "win32"
 LONG, SHORTEST = 2.8, 2.0
 # Nothing that is waited for should take as long.
 LIMIT = 20
+# How late a process of the image may be, in milliseconds, while a model opens.
+LATE = 100
 
 # The products of this matrix stay near 0.8. With numbers around zero they would
 # shrink at each step, and become too small for a normal 32-bit float. Some
@@ -555,6 +561,55 @@ def check_memory(image, models):
         check(seen[-1] - seen[2] < 30, f"{name}: the memory grows")
 
 
+def write_large_model(path, layers=8, side=4096):
+    """Matrices of 64 MiB each. A row of numbers is multiplied by all of them."""
+    random = np.random.default_rng(1)
+    names = ["x", *(f"h{index}" for index in range(1, layers)), "y"]
+    weights = [
+        # The products stay near the numbers of the row.
+        helper.make_tensor(f"w{index}", TensorProto.FLOAT, [side, side], (random.random((side, side), np.float32) * (2 / side)).tobytes(), raw=True)
+        for index in range(layers)
+    ]
+    row = [1, side]
+    graph = helper.make_graph(
+        [helper.make_node("MatMul", [names[index], f"w{index}"], [names[index + 1]]) for index in range(layers)],
+        "large",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, row)],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, row)],
+        initializer=weights,
+    )
+    made = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10)
+    path.write_bytes(made.SerializeToString())
+
+
+def check_opening(image, path):
+    write_large_model(path)
+    print(f"\n## Opening a model of {path.stat().st_size / 2**20:.0f} MiB\n")
+    print("A process of the image ticks every 10 ms.\n")
+    print("| Way | Opening | Time | Ticks | Latest tick | Longest gap between heartbeats |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    for way in ("inTheImage", "onFile:"):
+        for number in range(1, 4):
+            image.ask("open", way=way, model=str(path))
+            start, _ = image.expect("opening")
+            end, event = image.expect("opened")
+            beats = [each for each in list(image.beats) if start <= each <= end]
+            gap = max(after - before for before, after in zip([start, *beats], [*beats, end]))
+            late = max(event["late"])
+            name = "in the thread of the image" if way == "inTheImage" else f"`{way}`"
+            print(f"| {name} | {number} | {event['seconds']:.2f} s | {len(event['late'])} | {late:.0f} ms late | {gap * 1000:.0f} ms |")
+            if way == "onFile:":
+                check(late <= LATE, f"a process was {late:.0f} ms late while a model opened")
+            else:
+                # Otherwise the ticks would show nothing.
+                check(late >= event["seconds"] * 500, "the thread of the image was not busy")
+    inputs = {"x": [[1] * 4096]}
+    run = image.run("runAsync:", path, inputs)
+    _, event = image.answer(run)
+    check(same(event["outputs"], python_answer(path, inputs)), "the large model answers something else than Python")
+    print("\nIt answers the same as in Python.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("vm")
@@ -577,6 +632,7 @@ def main():
                 check_lifetimes(image, models)
                 check_cancels(image, models, steps)
                 check_memory(image, models)
+                check_opening(image, pathlib.Path(directory) / "large.onnx")
             image.quit()
         except BaseException:
             image.stop()

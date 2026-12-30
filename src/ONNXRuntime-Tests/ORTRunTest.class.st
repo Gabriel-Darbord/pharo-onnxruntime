@@ -18,21 +18,6 @@ Class {
 }
 
 { #category : 'private' }
-ORTRunTest >> assertBalanced: aLedger [
-
-	self assertEmpty: aLedger live.
-	self assertEmpty: aLedger wrongReleases
-]
-
-{ #category : 'private' }
-ORTRunTest >> collectGarbage [
-
-	3 timesRepeat: [
-			Smalltalk garbageCollect.
-			20 milliSeconds wait ]
-]
-
-{ #category : 'private' }
 ORTRunTest >> endlessProduct [
 	"It takes days."
 
@@ -833,13 +818,6 @@ ORTRunTest >> testWrongInputsAreRefusedAtOnce [
 	session close.
 	self should: [ session evaluateAsync: self rows ] raise: ORTClosedError.
 	self assertEmpty: queue unfinishedRuns
-]
-
-{ #category : 'private' }
-ORTRunTest >> waitUntilRunning: aRun [
-
-	[ aRun state = #queued ] whileTrue: [ 1 milliSecond wait ].
-	self assert: aRun state equals: #running
 ]
 
 { #category : 'private' }
