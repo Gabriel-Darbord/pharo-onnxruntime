@@ -32,6 +32,18 @@ ORTLibraryTest >> assertRefused: aFile [
 	self should: [ (ORTLibrary on: aFile) version ] raise: ORTLibraryError
 ]
 
+{ #category : 'private' }
+ORTLibraryTest >> filePluginOfTheVM [
+
+	^ Smalltalk vm fullPath asFileReference parent allFiles detect: [ :each | each basename includesSubstring: 'FilePlugin' ]
+]
+
+{ #category : 'private' }
+ORTLibraryTest >> reasonToRefuse: aFile [
+
+	^ ORTWindowsLoader new addressOf: 'OrtGetApiBase' in: aFile ifRefused: [ :reason | reason ]
+]
+
 { #category : 'running' }
 ORTLibraryTest >> setUp [
 
@@ -131,10 +143,12 @@ ORTLibraryTest >> testLibraryOfAnotherProcessor [
 ORTLibraryTest >> testLibraryThatTheSystemRefuses [
 	"The header names this system and this processor, and nothing follows. The loader of the system finds the error, on Linux too."
 
-	| bytes |
-	bytes := self needLibrary library file binaryReadStreamDo: [ :stream | stream next: 64 ].
-	bytes replaceFrom: 33 to: 64 with: (ByteArray new: 32).
-	self withFileOf: bytes , (ByteArray new: 5000) do: [ :copy | self assertRefused: copy ]
+	| bytes kept |
+	bytes := self needLibrary library file binaryReadStreamDo: [ :stream | stream next: 4096 ].
+	kept := OSPlatform current isWindows
+		        ifTrue: [ (bytes uint32AtOffset: 60) + 6 ]
+		        ifFalse: [ 32 ].
+	self withFileOf: (bytes first: kept) , (ByteArray new: 5000) do: [ :copy | self assertRefused: copy ]
 ]
 
 { #category : 'tests' }
@@ -165,10 +179,9 @@ ORTLibraryTest >> testLibraryWithZerosAfterItsHeader [
 
 { #category : 'tests' }
 ORTLibraryTest >> testLibraryWithZerosAtItsEnd [
-	"The same when most of the file was written. On macOS, the hashes of the pages are at the end, and loading the library would end the VM."
+	"The same when most of the file was written. On macOS, the hashes of the pages are at the end, and loading the library would end the VM. Windows would load it."
 
 	| file |
-	OSPlatform current isWindows ifTrue: [ ^ self skip: 'The end of a file of Windows is not looked at' ].
 	file := self needLibrary library file.
 	#( 1000 60000 150000 250000 368000 400000 ) do: [ :count |
 			| bytes |
@@ -181,10 +194,8 @@ ORTLibraryTest >> testLibraryWithZerosAtItsEnd [
 ORTLibraryTest >> testLibraryWithoutTheFunction [
 	"A library that loads, but is not ONNX Runtime: one of the VM."
 
-	| file |
 	self needLibrary.
-	file := Smalltalk vm fullPath asFileReference parent allFiles detect: [ :each | each basename includesSubstring: 'FilePlugin' ].
-	self assertRefused: file
+	self assertRefused: self filePluginOfTheVM
 ]
 
 { #category : 'tests' }
@@ -283,12 +294,25 @@ ORTLibraryTest >> testVersionOfALibraryThatIsGone [
 	"The version is the one of what runs, not the one of its file."
 
 	| file runtime |
+	OSPlatform current isWindows ifTrue: [ ^ self skip: 'Windows does not let anybody delete a library that is loaded' ].
 	file := self needLibrary library file.
 	runtime := self
 		           withFileOf: (file binaryReadStreamDo: [ :stream | stream upToEnd ])
 		           do: [ :copy | ORTRuntime on: (ORTLibrary on: copy) ].
 	self deny: runtime library file exists.
 	self assert: runtime version equals: ORTRuntime current version
+]
+
+{ #category : 'tests' }
+ORTLibraryTest >> testWindowsSaysWhyItRefuses [
+	"The loader is given files that ORTLibrary refuses before. The first one needs no extension."
+
+	OSPlatform current isWindows ifFalse: [ ^ self skip: 'Only Windows has this loader' ].
+	self
+		withFileOf: #[ 1 2 3 ]
+		do: [ :file | self assert: (self reasonToRefuse: file) equals: 'Windows says that it is no valid library' ].
+	self assert: ((self reasonToRefuse: '/no/such/library.dll' asFileReference) includesSubstring: 'Visual C++ Redistributable').
+	self assert: (self reasonToRefuse: self filePluginOfTheVM) equals: 'it has no function OrtGetApiBase'
 ]
 
 { #category : 'private' }

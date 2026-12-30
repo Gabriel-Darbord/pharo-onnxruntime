@@ -156,9 +156,7 @@ ORTLibrary >> baseSymbol [
 	self checkFile.
 	self disableTelemetry.
 	OSPlatform current isWindows ifFalse: [ ^ self symbolFromUnixLoader ].
-	^ [ ExternalAddress loadSymbol: self baseSymbolName module: file fullName ]
-		  on: Error
-		  do: [ :error | self refuseFor: 'it lacks the function OrtGetApiBase, or a library that it needs is absent' ]
+	^ ORTWindowsLoader new addressOf: self baseSymbolName in: file ifRefused: [ :reason | self refuseFor: reason ]
 ]
 
 { #category : 'private' }

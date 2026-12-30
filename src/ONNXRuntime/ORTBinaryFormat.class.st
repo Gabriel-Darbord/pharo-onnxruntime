@@ -1,5 +1,5 @@
 "
-I read the first bytes of a native library, to know for which system and which processor it was built, without loading it. I know the three formats: ELF (Linux), Mach-O (macOS), also with several processors in one file, and PE (Windows). I also see when the end of a file of Linux or of macOS was not written.
+I read the first bytes of a native library, to know for which system and which processor it was built, without loading it. I know the three formats: ELF (Linux), Mach-O (macOS), also with several processors in one file, and PE (Windows). I also see when the end of the file was not written.
 
 Example:
 
@@ -23,7 +23,7 @@ Class {
 { #category : 'accessing' }
 ORTBinaryFormat class >> damageOf: aFileReference [
 	"What shows that the end of the file was not written, or nil.
-	On Linux the loader trusts the file, and the process dies when a part is missing. macOS refuses a file that is cut short, but ends the process when it uses a page whose hash, at the end of the file, was not written. I do not look at the files of Windows."
+	On Linux the loader trusts the file, and the process dies when a part is missing. macOS refuses a file that is cut short, but ends the process when it uses a page whose hash, at the end of the file, was not written. Windows refuses a file that is cut short, except when only its signature is, and loads one whose end holds zeros."
 
 	^ aFileReference binaryReadStreamDo: [ :stream | (self on: (stream next: 4096)) damageIn: stream size: aFileReference size ]
 ]
@@ -90,9 +90,9 @@ ORTBinaryFormat class >> universalMark [
 { #category : 'accessing' }
 ORTBinaryFormat >> damageIn: aStream size: aSize [
 
-	^ self isElf
-		  ifTrue: [ self elfDamageIn: aStream size: aSize ]
-		  ifFalse: [ self machODamageIn: aStream size: aSize ]
+	self isElf ifTrue: [ ^ self elfDamageIn: aStream size: aSize ].
+	self isWindows ifTrue: [ ^ (ORTPortableExecutable on: aStream size: aSize) damage ].
+	^ self machODamageIn: aStream size: aSize
 ]
 
 { #category : 'private' }
@@ -156,6 +156,12 @@ ORTBinaryFormat >> integerAt: anOffset size: aSize [
 ORTBinaryFormat >> isElf [
 
 	^ header beginsWith: self class elfMark
+]
+
+{ #category : 'testing' }
+ORTBinaryFormat >> isWindows [
+
+	^ header beginsWith: 'MZ' asByteArray
 ]
 
 { #category : 'private' }

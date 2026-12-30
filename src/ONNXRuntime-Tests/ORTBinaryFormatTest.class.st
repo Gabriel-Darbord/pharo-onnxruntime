@@ -21,6 +21,19 @@ ORTBinaryFormatTest class >> elfHeaderFor: aProcessor [
 ]
 
 { #category : 'private' }
+ORTBinaryFormatTest >> checksumOf: bytes [
+	"As Windows documents it: a sum of 16-bit numbers where what does not fit comes back at the other end, and then the size. The checksum itself, at 216, counts as zeros."
+
+	| sum |
+	sum := 0.
+	0 to: bytes size - 1 by: 2 do: [ :offset |
+			(offset between: 216 and: 219) ifFalse: [
+					sum := sum + (bytes at: offset + 1) + ((bytes at: offset + 2 ifAbsent: [ 0 ]) * 256).
+					sum := (sum bitAnd: 16rFFFF) + (sum >> 16) ] ].
+	^ sum + bytes size
+]
+
+{ #category : 'private' }
 ORTBinaryFormatTest >> damageOf: bytes [
 
 	| file |
@@ -85,6 +98,47 @@ ORTBinaryFormatTest >> testDamage [
 	self assert: (self damageOf: bytes) equals: 'its end was never written and holds zeros'.
 	bytes at: 400 + 64 + 5 put: 3.
 	self assert: (self damageOf: bytes) isNil
+]
+
+{ #category : 'tests' }
+ORTBinaryFormatTest >> testDamageOfALibraryOfWindows [
+
+	| library |
+	library := self windowsLibrary.
+	self assert: (self damageOf: library) isNil.
+	{
+		(999 -> 1000).
+		(600 -> 1000).
+		(460 -> 472).
+		(140 -> 152).
+		(30 -> 64) } do: [ :each |
+			self assert: (self damageOf: (library first: each key)) equals: ('it is cut short, with {1} bytes of {2}' format: {
+						 each key.
+						 each value }) ].
+	library from: 701 to: 1000 put: 0.
+	self assert: (self damageOf: library) equals: 'its end was never written and holds zeros'
+]
+
+{ #category : 'tests' }
+ORTBinaryFormatTest >> testDamageOfALibraryOfWindowsWithAChecksum [
+
+	#( 1000 1001 1003 ) do: [ :size |
+			| library damage |
+			library := (ByteArray new: size withAll: 16rFE)
+				           replaceFrom: 1 to: 1000 with: self windowsLibrary;
+				           yourself.
+			library uint32AtOffset: 216 put: (self checksumOf: library).
+			self assert: (self damageOf: library) isNil.
+			damage := 'the sum of its bytes is not the one that its header gives'.
+			self assert: (self damageOf: (library copyWith: 1)) equals: damage.
+			{
+				250.
+				600.
+				size } do: [ :index |
+					| other |
+					other := library copy.
+					other at: index put: 7.
+					self assert: (self damageOf: other) equals: damage ] ]
 ]
 
 { #category : 'tests' }
@@ -192,4 +246,25 @@ ORTBinaryFormatTest >> universalFileOf: aLibrary [
 		at: 39 put: 1;
 		at: 40 put: 244.
 	^ header , aLibrary , aLibrary
+]
+
+{ #category : 'private' }
+ORTBinaryFormatTest >> windowsLibrary [
+	"A library of Windows of 1000 bytes. The header is at 128, and what the format calls the optional header has 240 bytes. Then comes the table of two sections: one of 200 bytes at 500, and one that has no bytes in the file. The signature is at 700."
+
+	| bytes |
+	bytes := ByteArray new: 1000.
+	bytes replaceFrom: 1 to: 2 with: 'MZ' asByteArray.
+	bytes at: 61 put: 128.
+	bytes replaceFrom: 129 to: 134 with: #[ 16r50 16r45 0 0 16r64 16r86 ].
+	bytes
+		uint16AtOffset: 134 put: 2;
+		uint16AtOffset: 148 put: 240;
+		uint32AtOffset: 152 + 144 put: 700;
+		uint32AtOffset: 152 + 148 put: 300;
+		uint32AtOffset: 392 + 16 put: 200;
+		uint32AtOffset: 392 + 20 put: 500;
+		uint32AtOffset: 432 + 8 put: 4096.
+	bytes from: 501 to: 1000 put: 16rAB.
+	^ bytes
 ]
