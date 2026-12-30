@@ -17,7 +17,7 @@ holds the library, is used:
    - Linux: `/usr/local/lib`, `/usr/lib`, `/usr/lib64`, and the directory of the
      processor in `/usr/lib`, such as `/usr/lib/x86_64-linux-gnu`.
    - Windows: none. Windows has an older ONNX Runtime of its own in its system
-     directory, which must not be taken by mistake.
+     directory, which must not be taken by mistake: see [below](#on-windows).
 
 A path that you give and that is wrong is an error. The other places are then
 not looked at.
@@ -74,10 +74,30 @@ Loading such a file can end the VM, so its end is checked before it is loaded:
 - On Linux, the file must hold all that its header describes.
 - On macOS, the hashes of the code signature, which are at the end of the file,
   must not be zeros. The system itself refuses a file that is cut short.
-- On Windows, the end of the file is not checked.
+- On Windows, the file must hold all that its header describes. The header of an
+  official release also has a sum of all the bytes, which must be right. A library
+  without this sum must not end with zeros.
 
-Other damage is not looked for: `ORTDownloader` checks the SHA-256 of the archive
-that it unpacks.
+Other damage is not looked for on Linux and macOS: `ORTDownloader` checks the SHA-256 of
+the archive that it unpacks.
+
+## On Windows
+
+Windows has an `onnxruntime.dll` of its own in its system directory, and other programs
+bring one too. When a program asks only for the name, Windows gives the one that is
+loaded already, or the one beside the program, or its own. So the library is always
+loaded by its full path, and the functions are taken from this file only. When it cannot
+be loaded, that is an error, and no other one is tried.
+
+`scripts/check_library.sh` checks this: it puts another `onnxruntime.dll` beside a copy of
+the VM, where Windows looks first, and once it loads that one before.
+
+The libraries that ONNX Runtime needs are searched in its own directory, in the one of
+the VM and in the one of the system. **They are not searched in the directories of
+`PATH`.** Put a library that yours needs beside it.
+
+The official release needs the Microsoft Visual C++ Redistributable. When it is missing,
+the error says so, and where Microsoft gives it.
 
 ## Usage events
 

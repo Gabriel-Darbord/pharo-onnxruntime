@@ -14,8 +14,19 @@ others:
 - A cancel, a save of the image and its end wait until ONNX Runtime has finished the
   operator that it computes. When a model spends a long time in one operator, this
   takes as long.
-- Opening a session still stops the image.
 - A wait that ends because its time is over does not stop the run.
+
+## Opening a model
+
+ONNX Runtime opens a model [in the background](background-openings.md), one at a time.
+These limits stay:
+
+- `onFile:` stops the process that sends it. When this is the process of the user
+  interface, the windows do not answer until the model is open. Use `onFileAsync:`
+  there.
+- A cancel, a save of the image and its end wait until ONNX Runtime has finished the
+  step that it does. One optimization of the model can be a long step.
+- The first use of the library loads it in the thread of the image.
 
 ## What is not covered
 
@@ -61,6 +72,22 @@ answered.
 
 ## Systems
 
-The continuous integration runs on Linux x64. The project is also tested by hand
-on macOS arm64. The code for Windows follows the documentation of ONNX Runtime, and
-nobody ran it yet.
+| System | What was run | Where |
+| --- | --- | --- |
+| Linux x64 | everything | in the continuous integration, on Pharo 13, 14 and 15 |
+| Windows x64 | everything, and that another `onnxruntime.dll` is not taken | in the continuous integration and on a computer with Windows 11, on Pharo 13, 14 and 15 |
+| macOS arm64 | the tests, the operator cases and the runs in the background | by hand, before the openings in the background existed |
+| Linux arm64, Windows arm64 | nothing | |
+
+*Everything* is the download of the library, the tests, the
+[operator cases](operator-cases.md), the sparse and binding cases that Python computes
+too, a save and a restart of the image, and what
+[an image does while it is watched](development.md#tests).
+
+On Windows:
+
+- The official release needs the
+  [Microsoft Visual C++ Redistributable](library.md#on-windows). Most computers have it.
+- A library that is loaded cannot be replaced or deleted. `ORTDownloader` keeps a file
+  that has the right bytes already, and signals an error for another one that a program
+  uses.

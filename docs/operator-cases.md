@@ -40,10 +40,11 @@ separately so the operator counts remain comparable.
 
 ## What happened
 
-[The list](operator-cases-list.md) says how many cases there are of each kind, and
-names each case that did not give what ONNX expects, and each case with a sequence or
-an optional value. The test writes it. The one in this repository was made on macOS arm64. For Linux, see the
-summary of each run of the continuous integration.
+[The list](operator-cases-list.md) says how many cases there are of each kind, and names
+each case that did not give what ONNX expects, and each case with a sequence or an
+optional value. The test writes it. The one in this repository was made on macOS arm64.
+For Linux and for Windows, see the summary of each run of the continuous integration. On
+each system, Pharo and Python give the same for every case.
 
 Some cases run, and the runtime gives something else than ONNX expects, from
 Python as well as from Pharo:
@@ -53,7 +54,7 @@ Python as well as from Pharo:
   makes another choice than ONNX.
 - `dft` and `stft`: some results are zero in theory. Both give a very small number,
   not the same one.
-- `training_dropout`: the operator takes random numbers.
+- `training_dropout`: the operator takes random numbers, and not the ones of ONNX.
 - `attention` with 16-bit floats: a few results are rounded in another way. Two
   other cases of `attention` differ in where the infinities of a mask are.
 - `resize` with `align_corners` and a scale, and `maxunpool` with an output shape:
@@ -63,6 +64,26 @@ The runtime refuses to open other cases. Most often its CPU part does not have t
 operator for that type or that version of the operator set. These cases say nothing
 about a run, in the background or not. The list names them apart from the few whose
 model opens and whose run fails.
+
+## Windows, Linux and macOS
+
+On Windows x64 and on Linux x64, the same cases pass, fail and are refused, and the same
+ones give something else than ONNX expects. The two lists differ in this:
+
+- **`training_dropout`, `training_dropout_mask`**: other elements are dropped, so another
+  number of them differs from ONNX. ONNX Runtime takes its random numbers from the
+  `std::default_random_engine` of C++. The standard of C++ does not say how it works, and
+  the libraries of Microsoft, GNU and LLVM each have another one. With the same seed, the
+  numbers are always the same on one system.
+- **The messages of five cases that ONNX Runtime refuses or fails**: `gru_batchwise`,
+  `lstm_batchwise`, `simple_rnn_batchwise`, `attention_4d_diff_heads_mask4d_padded_kv` and
+  `convinteger_with_padding`. A message holds the file, the line and the function of
+  ONNX Runtime where it was made. Each compiler writes these in its own way. The reason
+  in the message is the same.
+
+macOS arm64 differs in the same two ways, and in one case more:
+`attention_4d_causal_fp16_expanded` gives four numbers of 192 that are rounded in another
+way there. On both systems with x64, it gives what ONNX expects.
 
 ## Run them
 

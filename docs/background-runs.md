@@ -14,6 +14,8 @@ run wait.   "the same dictionary as #evaluate: answers"
 | `evaluate:`, `evaluate:outputs:` | `evaluateAsync:`, `evaluateAsync:outputs:` |
 | `run:`, `run:outputs:` | `runAsync:`, `runAsync:outputs:` |
 
+[Open a model in the background](background-openings.md) says the same of the opening.
+
 They take the same arguments, and answer an `ORTRun`. All kinds of values work:
 dense and sparse tensors, sequences, maps and optional values that are absent.
 A [binding](binding.md) also answers a run with `evaluateAsync`. It reserves
@@ -139,8 +141,9 @@ queue: it stops the image, as always.
 
 ## Saving and quitting
 
-No run survives the save or the end of the image. Before the image is saved or
-quits:
+No run survives the save or the end of the image, and no
+[opening of a model](background-openings.md#saving-and-quitting). Before the image is
+saved or quits:
 
 1. The queue takes no new run. It signals an `ORTRunRefusedError`.
 2. All the runs are cancelled. Their error says that the image was saved or quit.
@@ -159,14 +162,13 @@ native thread, and nothing is saved.
 
 ## What still stops the image
 
-- Opening a session. ONNX Runtime reads and optimizes the model in the thread of the
-  image.
 - Changing large arrays into tensors, and tensors into arrays. This is work in Pharo:
   other processes of the same priority wait during it. The queue reads the results at
   a lower priority than the one of the windows, and other processes can ask for runs
   and cancel them meanwhile. Large inputs are better given as an `ORTTensor`, with
   `runAsync:`.
 - `evaluate:` and `run:`.
+- The first use of the library, which loads it.
 
 ## Why a thread of Pharo
 
@@ -202,5 +204,5 @@ is what it saw with ONNX Runtime 1.32.0 on macOS arm64:
 | 15 | `runAsync:` | 10 | 2.3 to 3.0 s | 32 to 46 | 86 ms | under 1 ms | 10 |
 
 The version before this one had only `run:`, and was as frozen as `run:` is now. On
-Linux, the continuous integration does the same with fewer runs, and shows the times
-in its summary.
+Linux and on Windows, the continuous integration does the same with fewer runs, and
+shows the times in its summary.

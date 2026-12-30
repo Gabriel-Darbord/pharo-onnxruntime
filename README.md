@@ -13,7 +13,7 @@ its C API from a Pharo image. It needs no other process and no C compiler.
 
 ## Install
 
-Load the project in Pharo 13, 14 or 15:
+Load the project in Pharo 13, 14 or 15, on Linux, macOS or Windows:
 
 ```smalltalk
 Metacello new
@@ -36,7 +36,8 @@ If you have it, say where it is:
 ORTLibrary path: '/path/to/libonnxruntime.so'.
 ```
 
-[Finding the library](docs/library.md) says which versions and systems work.
+[Finding the library](docs/library.md) says which versions work, and
+[Limits](docs/limits.md#systems) what was run on each system.
 
 ## Example
 
@@ -76,8 +77,12 @@ run := session evaluateAsync: { 'flowers' -> #( #( 5.1 3.5 1.4 0.2 ) ) }.
 a cancel takes. `ORTIrisGuess` classifies a flower whose measures change, and gives
 up each answer that comes too late.
 
-With a model of your own, use `ORTSession onFile: 'model.onnx' do: [ … ]`. A
-session says what its model needs and what it answers:
+With a model of your own, use `ORTSession onFile: 'model.onnx' do: [ … ]`. A large
+model takes seconds to open, and the other processes of the image go on meanwhile.
+`onFileAsync:` answers at once, so the windows go on too: see
+[Open a model in the background](docs/background-openings.md).
+
+A session says what its model needs and what it answers:
 
 ```smalltalk
 ORTSession onBytes: ORTIris model do: [ :session |
@@ -119,6 +124,8 @@ cancels such a run.
   its options. With an example that uses DataFrame.
 - [Runs in the background](docs/background-runs.md): let the image work during a
   run, wait for it, cancel it, and what happens when the image is saved.
+- [Open a model in the background](docs/background-openings.md): let the image work
+  while a large model opens, wait for it or cancel it, with measurements.
 - [Sparse matrices](docs/sparse.md) and a feature scoring example.
 - [Reusable CPU buffers](docs/binding.md) for repeated predictions.
 - [Tensors](docs/tensors.md): from and to arrays, and every element type.
