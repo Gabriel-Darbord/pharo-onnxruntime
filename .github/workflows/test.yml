@@ -1,13 +1,17 @@
 name: Test
 
-# The checks on one version of Pharo, for the workflows that call it: the
-# tests, the operator cases of ONNX, a real save and restart of the image, and
-# runs in the background that another process watches.
+# The checks on one version of Pharo and one system, for the workflows that call
+# it: the tests, the operator cases of ONNX, a real save and restart of the
+# image, and work in the background that another process watches.
 on:
   workflow_call:
     inputs:
       smalltalk:
         description: The image, as smalltalkCI names it.
+        type: string
+        required: true
+      system:
+        description: Linux or Windows.
         type: string
         required: true
       optional:
@@ -21,9 +25,13 @@ permissions:
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     continue-on-error: ${{ inputs.optional }}
+    defaults:
+      run:
+        # On Windows, this is Git Bash.
+        shell: bash
     env:
       OMP_NUM_THREADS: 1
       OPENBLAS_NUM_THREADS: 1
@@ -47,18 +55,47 @@ jobs:
       - name: Compare sparse matrices and CPU binding with pinned Python
         run: uv run --locked --script scripts/sparse_reference.py "$ONNXRUNTIME_REFERENCES"
       - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
+        if: inputs.system == 'Linux'
         with:
           smalltalk-image: ${{ inputs.smalltalk }}
       - name: Run the tests
+        if: inputs.system == 'Linux'
         run: smalltalkci -s ${{ inputs.smalltalk }}
-        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 20
+      # smalltalkCI does not run Pharo on Windows. The next steps read the same
+      # two variables as after smalltalkCI.
+      - name: Get Pharo and load the project
+        if: inputs.system == 'Windows'
+        run: |
+          version="${SMALLTALK#Pharo64-}0"
+          curl -fsSL --retry 3 -o image.zip "https://files.pharo.org/image/$version/latest-64.zip"
+          curl -fsSL --retry 3 -o vm.zip "https://files.pharo.org/get-files/$version/pharo-vm-Windows-x86_64-stable.zip"
+          mkdir "$RUNNER_TEMP/pharo"
+          unzip -q image.zip -d "$RUNNER_TEMP/pharo"
+          unzip -q vm.zip -d "$RUNNER_TEMP/pharo/vm"
+          rm image.zip vm.zip
+          vm=$(cygpath -m "$RUNNER_TEMP/pharo/vm/PharoConsole.exe")
+          image=$(cygpath -m "$RUNNER_TEMP"/pharo/*.image)
+          echo "SMALLTALK_CI_VM=$vm" >> "$GITHUB_ENV"
+          echo "SMALLTALK_CI_IMAGE=$image" >> "$GITHUB_ENV"
+          "$vm" --headless "$image" eval --save "Metacello new baseline: 'ONNXRuntime'; repository: 'tonel://${GITHUB_WORKSPACE//\\//}/src'; load: 'all'"
+        env:
+          SMALLTALK: ${{ inputs.smalltalk }}
+        timeout-minutes: 10
+      - name: Run the tests on Windows
+        if: inputs.system == 'Windows'
+        run: '"$SMALLTALK_CI_VM" --headless "$SMALLTALK_CI_IMAGE" test ONNXRuntime-Tests'
         timeout-minutes: 20
       - name: Show ordinary and bound prediction measurements
         run: |
           echo '### Median microseconds, peak sampled RSS in bytes and API calls' >> "$GITHUB_STEP_SUMMARY"
           cat "$ONNXRUNTIME_BENCHMARK" >> "$GITHUB_STEP_SUMMARY"
+      - name: Put another library where Windows looks first
+        if: inputs.system == 'Windows'
+        run: scripts/check_library.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
+        timeout-minutes: 5
       - name: Save the image during a run, start it again, and leave it during a run
         run: scripts/check_restart.sh "$SMALLTALK_CI_VM" "$SMALLTALK_CI_IMAGE"
         timeout-minutes: 5
@@ -74,4 +111,4 @@ jobs:
         timeout-minutes: 5
       - name: Show what happened to each operator case
         if: ${{ !cancelled() }}
-        run: test ! -f "$ONNXRUNTIME_REPORT" || cat "$ONNXRUNTIME_REPORT" >> "$GITHUB_STEP_SUMMARY"
+        run: test ! -f "$ONNXRUNTIME_REPORT" || tee -a "$GITHUB_STEP_SUMMARY" < "$ONNXRUNTIME_REPORT"

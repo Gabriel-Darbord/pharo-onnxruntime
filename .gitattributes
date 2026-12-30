@@ -1,0 +1,4 @@
+# The same line ends on every system: a script with those of Windows does not
+# run, and Pharo on Windows writes them in the sources.
+* text=auto eol=lf
+*.onnx binary

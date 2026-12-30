@@ -24,8 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         smalltalk: [ Pharo64-15 ]
-    name: ${{ matrix.smalltalk }}
+        system: [ Linux, Windows ]
+    name: ${{ matrix.smalltalk }} on ${{ matrix.system }}
     uses: ./.github/workflows/test.yml
     with:
       smalltalk: ${{ matrix.smalltalk }}
+      system: ${{ matrix.system }}
       optional: true
