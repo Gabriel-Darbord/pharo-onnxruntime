@@ -72,9 +72,11 @@ jobs:
           version="${SMALLTALK#Pharo64-}0"
           curl -fsSL --retry 3 -o image.zip "https://files.pharo.org/image/$version/latest-64.zip"
           curl -fsSL --retry 3 -o vm.zip "https://files.pharo.org/get-files/$version/pharo-vm-Windows-x86_64-stable.zip"
-          mkdir "$RUNNER_TEMP/pharo"
-          unzip -q image.zip -d "$RUNNER_TEMP/pharo"
-          unzip -q vm.zip -d "$RUNNER_TEMP/pharo/vm"
+          mkdir -p "$RUNNER_TEMP/pharo/vm"
+          # Git Bash has no unzip. The tar of Windows reads these archives.
+          tar=$(cygpath "$SYSTEMROOT")/System32/tar.exe
+          "$tar" -xf image.zip -C "$RUNNER_TEMP/pharo"
+          "$tar" -xf vm.zip -C "$RUNNER_TEMP/pharo/vm"
           rm image.zip vm.zip
           vm=$(cygpath -m "$RUNNER_TEMP/pharo/vm/PharoConsole.exe")
           image=$(cygpath -m "$RUNNER_TEMP"/pharo/*.image)
