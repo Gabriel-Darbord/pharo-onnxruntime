@@ -86,9 +86,10 @@ jobs:
         env:
           SMALLTALK: ${{ inputs.smalltalk }}
         timeout-minutes: 10
+      # Without the option, the command succeeds although tests failed.
       - name: Run the tests on Windows
         if: inputs.system == 'Windows'
-        run: '"$SMALLTALK_CI_VM" --headless "$SMALLTALK_CI_IMAGE" test ONNXRuntime-Tests'
+        run: '"$SMALLTALK_CI_VM" --headless "$SMALLTALK_CI_IMAGE" test --fail-on-failure ONNXRuntime-Tests'
         timeout-minutes: 20
       - name: Show ordinary and bound prediction measurements
         run: |

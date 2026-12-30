@@ -37,6 +37,15 @@ ORTTestCase >> collectGarbage [
 			20 milliSeconds wait ]
 ]
 
+{ #category : 'private' }
+ORTTestCase >> commandToEnter: aDirectory [
+	"On Windows, the directory can be on another disk than the image. There, cd goes to another disk only when it is asked to, and says nothing otherwise."
+
+	^ (OSPlatform current isWindows
+		   ifTrue: [ 'cd /d "{1}"' ]
+		   ifFalse: [ 'cd "{1}"' ]) format: { aDirectory fullName }
+]
+
 { #category : 'testing' }
 ORTTestCase >> isOnContinuousIntegration [
 
@@ -58,8 +67,8 @@ ORTTestCase >> linesOf: aProgram arguments: arguments [
 		  source writeStreamDo: [ :stream | stream nextPutAll: (aProgram withLineEndings: String lf) ].
 		  self assert: (LibC runCommand: (compile value: headers value: directory)) equals: 0.
 		  self
-			  assert: (LibC runCommand: ('cd "{1}" && {2} {3} > output.txt' format: {
-							    directory fullName.
+			  assert: (LibC runCommand: ('{1} && {2} {3} > output.txt' format: {
+							    (self commandToEnter: directory).
 							    (OSPlatform current isWindows
 								     ifTrue: [ '.\program.exe' ]
 								     ifFalse: [ './program' ]).
@@ -75,8 +84,8 @@ ORTTestCase >> needCompiler [
 	OSPlatform current isWindows ifTrue: [ ^ self needWindowsCompiler ].
 	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
 	^ [ :headers :directory |
-		  'cd "{1}" && cc -I "{2}" -o program program.c -ldl' format: {
-				  directory fullName.
+		  '{1} && cc -I "{2}" -o program program.c -ldl' format: {
+				  (self commandToEnter: directory).
 				  headers fullName } ]
 ]
 
@@ -128,8 +137,8 @@ ORTTestCase >> needWindowsCompiler [
 				            '.\vswhere.exe -latest -products * -find VC\Auxiliary\Build\vcvars64.bat' })) lines.
 	script ifEmpty: [ self skipFor: 'There is no C compiler of Visual Studio' ].
 	^ [ :headers :directory |
-		  'cd /d "{1}" && call "{2}" >nul && cl /nologo /I "{3}" program.c >compiler.txt' format: {
-				  directory fullName.
+		  '{1} && call "{2}" >nul && cl /nologo /I "{3}" program.c >compiler.txt' format: {
+				  (self commandToEnter: directory).
 				  script first.
 				  headers fullName } ]
 ]
