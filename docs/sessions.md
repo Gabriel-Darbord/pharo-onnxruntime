@@ -17,6 +17,11 @@ block signals an error:
 ORTSession onFile: 'model.onnx' do: [ :session | … ].
 ```
 
+The process that sends these messages waits until the model is open. The other processes
+of the image go on. `onFileAsync:` and `onBytesAsync:` answer at once an `ORTOpening`,
+which you can wait for or cancel. Use them in the process of the user interface. See
+[Open a model in the background](background-openings.md).
+
 A model can keep its weights in other files. Open it from its file then, so that
 ONNX Runtime finds them beside it.
 
@@ -108,7 +113,8 @@ ORTSession
 | `interOpThreads:` | how many operators can run at the same time; with more than one, the parallel mode of ONNX Runtime is used |
 | `optimizationLevel:` | `#none`, `#basic`, `#extended`, `#layout` or `#all`: each one adds to the one before |
 
-What you do not set is left to ONNX Runtime.
+What you do not set is left to ONNX Runtime. A session keeps a copy of the options, which
+`reopen` uses too: a later change of the object that you gave does not reach it.
 
 ## Errors
 
@@ -127,8 +133,10 @@ What you do not set is left to ONNX Runtime.
   has the `function` that failed, a `code`, a `codeName` such as
   `ORT_INVALID_ARGUMENT`, and the `runtimeMessage`.
 - `ORTClosedError`: see [Ownership](ownership.md).
-- `ORTRunCancelledError`, `ORTRunTimeoutError` and `ORTRunRefusedError`: only for
-  [runs in the background](background-runs.md).
+- `ORTRunCancelledError`, `ORTRunTimeoutError` and `ORTRunRefusedError`: for
+  [runs](background-runs.md) and [openings](background-openings.md) in the background.
+  `onFile:` signals the first one when the image is saved while the model opens, and the
+  last one when the save has begun already.
 
 They are all subclasses of `ORTError`. The message starts with the input or the
 output where the problem is, and `location` answers it, such as

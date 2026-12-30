@@ -8,10 +8,23 @@
        cc -I INCLUDE -o empty_sequence scripts/empty_sequence.c -ldl
        ./empty_sequence LIBRARY
 
+   On Windows, in a command prompt of Visual Studio:
+
+       cl /I INCLUDE scripts/empty_sequence.c
+       empty_sequence LIBRARY
+
    It prints, for zero members then for one, the code of the answer and its
    message. The code 0 is a success. */
 
+#ifdef _WIN32
+#include <windows.h>
+#define OPEN(file) ((void *)LoadLibraryA(file))
+#define FIND(library, name) ((void *)GetProcAddress((HMODULE)(library), name))
+#else
 #include <dlfcn.h>
+#define OPEN(file) dlopen(file, RTLD_NOW)
+#define FIND(library, name) dlsym(library, name)
+#endif
 #include <stdio.h>
 #include "onnxruntime_c_api.h"
 
@@ -27,14 +40,14 @@ static int check(const char *what, OrtStatus *status) {
 }
 
 int main(int count, char **arguments) {
-    void *library = count > 1 ? dlopen(arguments[1], RTLD_NOW) : NULL;
+    void *library = count > 1 ? OPEN(arguments[1]) : NULL;
     const OrtApiBase *(*base)(void);
     const int64_t shape[] = {1};
     OrtAllocator *allocator;
     OrtValue *member = NULL, *sequence = NULL;
     OrtEnv *environment;
 
-    if (!library || !(base = (const OrtApiBase *(*)(void))dlsym(library, "OrtGetApiBase"))) {
+    if (!library || !(base = (const OrtApiBase *(*)(void))FIND(library, "OrtGetApiBase"))) {
         fprintf(stderr, "Give the file of the library ONNX Runtime\n");
         return 2;
     }

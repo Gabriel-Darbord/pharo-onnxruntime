@@ -12,6 +12,7 @@ longer need them.
 | A sparse native tensor made with `asNative` | you, or `closeAfter:` |
 | An `ORTSparseData` or the answer of a bound evaluation | ordinary Pharo objects, nothing to close |
 | A session, a tensor, a sequence or a map that you made | you, with `close` |
+| The session that an `ORTOpening` answers | those who wait for it, once, or `discard` of the opening |
 | The same, of a method with `do:` | the method, after the block |
 | The values that `run:` and `run:outputs:` answer | you |
 | The values that `evaluate:` makes | `evaluate:` itself; its answer is made of Pharo objects |
@@ -72,7 +73,7 @@ once for everybody, and its memory is released after the read.
 The memory of ONNX Runtime does not survive the end of the process. After you save
 the image and start it again, each session and each native value of before is
 closed: using it signals an `ORTClosedError`. ONNX Runtime itself is loaded again
-at the next use. The runs in the background were
+at the next use. The runs and the openings in the background were
 [cancelled before the save](background-runs.md#saving-and-quitting).
 
 A session that you opened from a file opens it again when you ask:

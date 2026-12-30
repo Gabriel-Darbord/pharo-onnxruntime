@@ -12,10 +12,11 @@ It sends one line of JSON for each thing to do, a dictionary with the key 'do':
 - close: close the session and the native inputs of the run with this 'id', then collect the garbage
 - forget: drop every reference to them, then collect the garbage
 - repeat: make the same run many times, 'count', and wait for each one
+- open: open the 'model' in a 'way', and close it. #onFile: is the message of the library, and #inTheImage calls ONNX Runtime in the thread of the image, as the library did before it opened models in the background. I answer how late a process of the image was meanwhile that ticks every 10 milliseconds
 - ping: answer at once
 - quit: end
 
-I send lines of JSON too, with the key 'event': beat every 50 milliseconds, running when the function of ONNX Runtime was called, ended, answer when the file is written, and pong.
+I send lines of JSON too, with the key 'event': beat every 50 milliseconds, running when the function of ONNX Runtime was called, ended, answer when the file is written, opened, and pong.
 
 Instance variables:
 - stream: the connection
@@ -131,6 +132,66 @@ ORTRemoteRuns >> inputsFrom: aDictionary for: aSession [
 ]
 
 { #category : 'private' }
+ORTRemoteRuns >> latenessDuring: aBlock [
+	"The milliseconds by which each tick came too late, of a process that ticks every 10 milliseconds while the block is evaluated. It has the priority of the user interface."
+
+	| late ticker |
+	late := OrderedCollection new.
+	ticker := [
+		          | before now |
+		          before := Time microsecondClockValue.
+		          [
+			          10 milliSeconds wait.
+			          now := Time microsecondClockValue.
+			          late add: now - before / 1000.0 - 10.
+			          before := now ] repeat ] forkAt: Processor userSchedulingPriority.
+	"It ticks before the block and after it, so that the first and the last wait count too."
+	50 milliSeconds wait.
+	aBlock value.
+	50 milliSeconds wait.
+	ticker terminate.
+	^ late asArray
+]
+
+{ #category : 'requests' }
+ORTRemoteRuns >> open: aDictionary [
+
+	| file start seconds late |
+	file := (aDictionary at: 'model') asFileReference.
+	self send: #opening.
+	late := self latenessDuring: [
+			        start := Time microsecondClockValue.
+			        (aDictionary at: 'way') = 'onFile:'
+				        ifTrue: [ (ORTSession onFile: file) close ]
+				        ifFalse: [ self openInTheImage: file ].
+			        seconds := Time microsecondClockValue - start / 1000000.0 ].
+	self send: #opened with: {
+			(#seconds -> seconds).
+			(#late -> late) } asDictionary
+]
+
+{ #category : 'private' }
+ORTRemoteRuns >> openInTheImage: aFile [
+	"What #onFile: did before: the thread of the image does the work."
+
+	| runtime |
+	runtime := ORTRuntime current.
+	runtime
+		use: [ :out | out pointerAt: 1 put: (ORTSessionOptions new createIn: runtime) ]
+		releasedBy: 'ReleaseSessionOptions'
+		during: [ :options |
+				runtime
+					use: [ :out |
+							runtime call: 'CreateSession' with: {
+									runtime environment.
+									(runtime pathFrom: aFile).
+									options.
+									out } ]
+					releasedBy: 'ReleaseSession'
+					during: [ :session |  ] ]
+]
+
+{ #category : 'private' }
 ORTRemoteRuns >> pharoValuesOf: aDictionary [
 	"The native values are closed."
 
@@ -141,6 +202,15 @@ ORTRemoteRuns >> pharoValuesOf: aDictionary [
 ORTRemoteRuns >> ping: aDictionary [
 
 	self send: #pong
+]
+
+{ #category : 'private' }
+ORTRemoteRuns >> processId [
+	"LibC has no such function on Windows."
+
+	^ OSPlatform current isWindows
+		  ifTrue: [ self windowsProcessId ]
+		  ifFalse: [ LibC uniqueInstance getpid ]
 ]
 
 { #category : 'requests' }
@@ -213,7 +283,7 @@ ORTRemoteRuns >> serve [
 	stream
 		autoFlush: false;
 		shouldSignal: false.
-	self send: #ready with: { (#pid -> LibC uniqueInstance getpid) } asDictionary.
+	self send: #ready with: { (#pid -> self processId) } asDictionary.
 	heart := [
 		         [
 			         self send: #beat.
@@ -254,6 +324,12 @@ ORTRemoteRuns >> watch: aRun of: aDictionary [
 		aRun awaitEnd.
 		self send: #ended for: aDictionary.
 		self write: (self endOf: aRun) for: aDictionary ] forkAt: Processor userSchedulingPriority
+]
+
+{ #category : 'private' }
+ORTRemoteRuns >> windowsProcessId [
+
+	^ self ffiCall: #( uint32 GetCurrentProcessId #(  ) ) module: 'kernel32.dll'
 ]
 
 { #category : 'private' }

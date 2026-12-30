@@ -662,13 +662,6 @@ ORTBindingTest >> testWaiterCanRefillCancelledInput [
 ]
 
 { #category : 'private' }
-ORTBindingTest >> waitUntilRunning: run [
-
-	[ run state = #queued ] whileTrue: [ 1 milliSecond wait ].
-	self assert: run state equals: #running
-]
-
-{ #category : 'private' }
 ORTBindingTest >> whileQueueBusy: aBlock [
 
 	self withLoop: [ :io :x :y :steps |

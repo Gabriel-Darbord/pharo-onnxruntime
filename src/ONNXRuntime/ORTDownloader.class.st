@@ -144,6 +144,12 @@ ORTDownloader >> install: anArchive [
 ]
 
 { #category : 'private' }
+ORTDownloader >> is: aFile sameAs: bytes [
+
+	^ aFile exists and: [ aFile size = bytes size and: [ (aFile binaryReadStreamDo: [ :stream | stream upToEnd ]) = bytes ] ]
+]
+
+{ #category : 'private' }
 ORTDownloader >> libraryName [
 
 	(target beginsWith: 'Windows') ifTrue: [ ^ 'onnxruntime.dll' ].
@@ -167,6 +173,14 @@ ORTDownloader >> namesInArchive [
 	^ names
 ]
 
+{ #category : 'private' }
+ORTDownloader >> refuseToReplace: aFile [
+
+	ORTLibraryError signal:
+		('{1} cannot be replaced: a program has loaded it, perhaps this image. Start this image again and download before you use ONNX Runtime, or choose another directory.'
+			 format: { aFile fullName })
+]
+
 { #category : 'accessing' }
 ORTDownloader >> target: aString [
 
@@ -175,17 +189,11 @@ ORTDownloader >> target: aString [
 
 { #category : 'private' }
 ORTDownloader >> unpack: aName contents: aBlock [
-	"The names in the archive begin with its own directory. A file gets its name when it is complete."
+	"The names in the archive begin with its own directory."
 
-	self namesInArchive at: ((aName copyReplaceAll: '\' with: '/') copyAfter: $/) ifPresent: [ :name |
-			| file partial |
-			file := directory resolve: name.
-			partial := file parent / (file basename , '.part').
-			file parent ensureCreateDirectory.
-			partial ensureDelete.
-			partial binaryWriteStreamDo: [ :stream | stream nextPutAll: aBlock value ].
-			file ensureDelete.
-			partial renameTo: file basename ]
+	self namesInArchive
+		at: ((aName copyReplaceAll: '\' with: '/') copyAfter: $/)
+		ifPresent: [ :name | self write: aBlock value to: (directory resolve: name) ]
 ]
 
 { #category : 'private' }
@@ -207,4 +215,22 @@ ORTDownloader >> url [
 	^ 'https://github.com/microsoft/onnxruntime/releases/download/v{1}/{2}' format: {
 			  self class version.
 			  self archiveName }
+]
+
+{ #category : 'private' }
+ORTDownloader >> write: bytes to: aFile [
+	"A file gets its name when it is complete. One that is there already and has the same bytes stays: Windows refuses to replace a library that a program has loaded."
+
+	| partial |
+	(self is: aFile sameAs: bytes) ifTrue: [ ^ self ].
+	partial := aFile parent / (aFile basename , '.part').
+	aFile parent ensureCreateDirectory.
+	partial ensureDelete.
+	partial binaryWriteStreamDo: [ :stream | stream nextPutAll: bytes ].
+	[ aFile ensureDelete ]
+		on: CannotDeleteFileException
+		do: [ :error |
+				partial ensureDelete.
+				self refuseToReplace: aFile ].
+	partial renameTo: aFile basename
 ]

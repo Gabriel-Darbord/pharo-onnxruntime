@@ -22,6 +22,30 @@ ORTTestCase class >> isAbstract [
 	^ self == ORTTestCase
 ]
 
+{ #category : 'private' }
+ORTTestCase >> assertBalanced: aLedger [
+
+	self assertEmpty: aLedger live.
+	self assertEmpty: aLedger wrongReleases
+]
+
+{ #category : 'private' }
+ORTTestCase >> collectGarbage [
+
+	3 timesRepeat: [
+			Smalltalk garbageCollect.
+			20 milliSeconds wait ]
+]
+
+{ #category : 'private' }
+ORTTestCase >> commandToEnter: aDirectory [
+	"On Windows, the directory can be on another disk than the image. There, cd goes to another disk only when it is asked to, and says nothing otherwise."
+
+	^ (OSPlatform current isWindows
+		   ifTrue: [ 'cd /d "{1}"' ]
+		   ifFalse: [ 'cd "{1}"' ]) format: { aDirectory fullName }
+]
+
 { #category : 'testing' }
 ORTTestCase >> isOnContinuousIntegration [
 
@@ -30,26 +54,40 @@ ORTTestCase >> isOnContinuousIntegration [
 
 { #category : 'running' }
 ORTTestCase >> linesOf: aProgram arguments: arguments [
-	"What a C program prints, compiled with the header of the release. The test is skipped when there is no C compiler."
+	"What a C program prints, compiled with the header of the release. The test is skipped when there is no C compiler. The first start of the one of Visual Studio can take longer than a test may."
 
-	| headers directory source output |
+	| headers compile directory source output |
 	headers := self needHeaders.
-	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
+	self timeLimit: 2 minutes.
+	compile := self needCompiler.
 	directory := FileLocator temp asFileReference / UUID new asString.
 	directory createDirectory.
 	^ [
 		  source := directory / 'program.c'.
 		  output := directory / 'output.txt'.
 		  source writeStreamDo: [ :stream | stream nextPutAll: (aProgram withLineEndings: String lf) ].
+		  self assert: (LibC runCommand: (compile value: headers value: directory)) equals: 0.
 		  self
-			  assert: (LibC runCommand: ('cc -I ''{1}'' -o ''{2}/program'' ''{3}'' -ldl && ''{2}/program'' {4} > ''{5}''' format: {
-							    headers fullName.
-							    directory fullName.
-							    source fullName.
-							    (' ' join: (arguments collect: [ :each | '''{1}''' format: { each } ])).
-							    output fullName }))
+			  assert: (LibC runCommand: ('{1} && {2} {3} > output.txt' format: {
+							    (self commandToEnter: directory).
+							    (OSPlatform current isWindows
+								     ifTrue: [ '.\program.exe' ]
+								     ifFalse: [ './program' ]).
+							    (' ' join: (arguments collect: [ :each | '"{1}"' format: { each } ])) }))
 			  equals: 0.
 		  output contents lines ] ensure: [ directory ensureDeleteAll ]
+]
+
+{ #category : 'running' }
+ORTTestCase >> needCompiler [
+	"A block that answers the command that compiles program.c, for the directory of the headers and the one of the program. The test is skipped when there is no C compiler."
+
+	OSPlatform current isWindows ifTrue: [ ^ self needWindowsCompiler ].
+	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
+	^ [ :headers :directory |
+		  '{1} && cc -I "{2}" -o program program.c -ldl' format: {
+				  (self commandToEnter: directory).
+				  headers fullName } ]
 ]
 
 { #category : 'running' }
@@ -89,6 +127,23 @@ ORTTestCase >> needRepositoryFile: aPath [
 		  ifNone: [ self skipFor: 'No checkout of the repository holds ' , aPath ]
 ]
 
+{ #category : 'private' }
+ORTTestCase >> needWindowsCompiler [
+	"The compiler of Visual Studio works only after a script has set its environment. The installer of Visual Studio has a program that finds the script."
+
+	| programs script |
+	programs := OSEnvironment current at: 'ProgramFiles(x86)' ifAbsent: [ 'C:\Program Files (x86)' ].
+	script := (LibC resultOfCommand: ('cd /d "{1}\\Microsoft Visual Studio\\Installer" 2>nul && {2}' format: {
+				            programs.
+				            '.\vswhere.exe -latest -products * -find VC\Auxiliary\Build\vcvars64.bat' })) lines.
+	script ifEmpty: [ self skipFor: 'There is no C compiler of Visual Studio' ].
+	^ [ :headers :directory |
+		  '{1} && call "{2}" >nul && cl /nologo /I "{3}" program.c >compiler.txt' format: {
+				  (self commandToEnter: directory).
+				  script first.
+				  headers fullName } ]
+]
+
 { #category : 'running' }
 ORTTestCase >> referenceDirectory [
 
@@ -103,6 +158,13 @@ ORTTestCase >> skipFor: aReason [
 
 	self isOnContinuousIntegration ifTrue: [ self fail: aReason ].
 	self skip: aReason
+]
+
+{ #category : 'private' }
+ORTTestCase >> waitUntilRunning: aRun [
+
+	[ aRun state = #queued ] whileTrue: [ 1 milliSecond wait ].
+	self assert: aRun state equals: #running
 ]
 
 { #category : 'running' }

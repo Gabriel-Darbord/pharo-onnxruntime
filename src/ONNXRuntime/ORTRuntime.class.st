@@ -1,7 +1,7 @@
 "
 I am ONNX Runtime loaded in this process: its function table, its environment and its default allocator. There is one current instance, made at the first use, and made again after the image was started again.
 
-I make the native calls one at a time: a call and the checks before it run in #critical:, so that no other process closes a tensor or a session between the check and the call. What takes long, such as making Pharo arrays of a large tensor, happens outside of it, while the ORTHandle of the tensor is held. A run that was asked with #runAsync: or #evaluateAsync: is the exception. It works in a thread of its own, for my ORTRunQueue, and holds what it uses in another way: see ORTHandle.
+I make the native calls one at a time: a call and the checks before it run in #critical:, so that no other process closes a tensor or a session between the check and the call. What takes long, such as making Pharo arrays of a large tensor, happens outside of it, while the ORTHandle of the tensor is held. There are two exceptions, and each works in a thread of its own, for an ORTRunQueue: a run that was asked with #runAsync: or #evaluateAsync:, and the opening of a model. A run holds what it uses in another way: see ORTHandle. An opening uses nothing that another process can close.
 
 The official builds of ONNX Runtime send usage events to Microsoft. I turn this off before I load the library.
 
@@ -17,6 +17,7 @@ Instance variables:
 - allocator: the address of the default OrtAllocator
 - mutex: held during the native calls that I make myself
 - runQueue: the runs that go on while the image works
+- openingQueue: the openings of models, which go on while the image works
 - workingSession: the session of the image in which my addresses are valid
 "
 Class {
@@ -30,7 +31,8 @@ Class {
 		'mutex',
 		'workingSession',
 		'version',
-		'runQueue'
+		'runQueue',
+		'openingQueue'
 	],
 	#classInstVars : [
 		'current',
@@ -175,6 +177,9 @@ ORTRuntime >> initialize [
 	super initialize.
 	mutex := ORTMutex new.
 	runQueue := ORTRunQueue on: self.
+	openingQueue := (ORTRunQueue on: self)
+		                beForOpenings;
+		                yourself.
 	workingSession := Smalltalk session
 ]
 
@@ -222,6 +227,13 @@ ORTRuntime >> makeValue: aKind from: addresses [
 					  addresses size.
 					  (ORTApiDeclarations valueOf: aKind in: 'ONNXType').
 					  out } ]
+]
+
+{ #category : 'accessing' }
+ORTRuntime >> openingQueue [
+	"Where the openings of models wait for their turn."
+
+	^ openingQueue
 ]
 
 { #category : 'ownership' }

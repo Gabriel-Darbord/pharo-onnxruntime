@@ -6,7 +6,7 @@
 #   "numpy==2.5.5",
 # ]
 # ///
-"""Watch a Pharo image from outside while it runs models, and compare with Python.
+"""Watch a Pharo image from outside while it runs and opens models, and compare with Python.
 
     uv run --locked --script scripts/check_async.py <vm> <image> [options]
 
@@ -30,12 +30,16 @@ What is checked:
 - A run to its end, one that is cancelled before it starts, and one that is
   cancelled while it works, in Python and in Pharo.
 - The memory of the VM over batches of runs.
+- The opening of a model of 512 MiB, once in the thread of the image, as the
+  library did it before, and then with `onFile:`. A process of the image ticks
+  every 10 ms. With `onFile:` it must never be more than 100 ms late.
 
 It prints Markdown, and fails when something is not as it must be.
 """
 
 import argparse
 import copy
+import ctypes
 import hashlib
 import json
 import os
@@ -55,6 +59,7 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import numpy as np
 import onnxruntime as ort
+from onnx import TensorProto, helper
 
 sys.dont_write_bytecode = True
 import test_models
@@ -62,10 +67,14 @@ import test_models
 ZIPMAP = pathlib.Path(__file__).parent.parent / "examples/iris/zipmap/strings.onnx"
 TYPES = {"tensor(float)": np.float32, "tensor(int64)": np.int64}
 
+WINDOWS = sys.platform == "win32"
+
 # The time that a long run should take, and the least that counts.
 LONG, SHORTEST = 2.8, 2.0
 # Nothing that is waited for should take as long.
 LIMIT = 20
+# How late a process of the image may be, in milliseconds, while a model opens.
+LATE = 100
 
 # The products of this matrix stay near 0.8. With numbers around zero they would
 # shrink at each step, and become too small for a normal 32-bit float. Some
@@ -144,6 +153,25 @@ def spoiled(answer):
     return answer
 
 
+# ---- The processes of Windows ------------------------------------------------
+
+
+def ask_windows(pid, function, answer, *arguments):
+    """What a function of Windows writes into this memory about a process."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    limited = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+    process = ctypes.c_void_p(kernel.OpenProcess(limited, False, pid))
+    if not process:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not getattr(kernel, function)(process, answer, *arguments):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(process)
+    return answer
+
+
 # ---- The image ---------------------------------------------------------------
 
 
@@ -163,9 +191,11 @@ class Image:
         port = listener.getsockname()[1]
         self.output = tempfile.TemporaryFile("w+", errors="replace")
         # The VM can be a script that only a shell starts, as the one of
-        # smalltalkCI. Its processes make a group, which stop() ends.
+        # smalltalkCI. Its processes make a group, which stop() ends. Windows
+        # has no such group, and ends a process with the ones that it started.
+        shell = [] if WINDOWS else ["sh", "-c", '"$0" "$@"']
         self.process = subprocess.Popen(
-            ["sh", "-c", '"$0" "$@"', vm, "--headless", image, "--no-default-preferences", "eval", f"ORTRemoteRuns serveOn: {port}"],
+            [*shell, vm, "--headless", image, "--no-default-preferences", "eval", f"ORTRemoteRuns serveOn: {port}"],
             cwd=pathlib.Path(image).parent,
             stdout=self.output,
             stderr=subprocess.STDOUT,
@@ -191,7 +221,7 @@ class Image:
         try:
             with self.connection.makefile("r", encoding="utf-8") as lines:
                 for line in lines:
-                    now = time.monotonic()
+                    now = time.perf_counter()
                     event = json.loads(line)
                     if event["event"] == "beat":
                         self.beats.append(now)
@@ -199,11 +229,11 @@ class Image:
                         self.events.put((now, event))
         except (ConnectionError, ValueError) as error:
             print(f"The connection to the image is lost: {error}", file=sys.stderr)
-        self.events.put((time.monotonic(), {"event": "gone"}))
+        self.events.put((time.perf_counter(), {"event": "gone"}))
 
     def ask(self, do, **what):
         self.connection.sendall((json.dumps({"do": do, **what}) + "\n").encode())
-        now = time.monotonic()
+        now = time.perf_counter()
         self.asked.append((now, do, what))
         return now
 
@@ -223,11 +253,11 @@ class Image:
     def expect(self, name, of=None):
         """The next event with this name, for this run. The others stay."""
         kept = []
-        limit = time.monotonic() + LIMIT
+        limit = time.perf_counter() + LIMIT
         try:
             while True:
                 try:
-                    now, event = self.events.get(timeout=max(0, limit - time.monotonic()))
+                    now, event = self.events.get(timeout=max(0, limit - time.perf_counter()))
                 except queue.Empty:
                     raise SystemExit(f"FAILED: the image did not say '{name}' in {LIMIT} s")
                 if event["event"] == name and (of is None or event["id"] == of):
@@ -252,6 +282,12 @@ class Image:
         if sys.platform == "linux":
             fields = pathlib.Path(f"/proc/{self.pid}/stat").read_text().rsplit(")", 1)[1].split()
             return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+        if WINDOWS:
+            # When it started, when it ended, and its time in the kernel and out of it, in units of 100 ns.
+            times = (ctypes.c_uint64 * 4)()
+            parts = [ctypes.byref(times, 8 * index) for index in range(1, 4)]
+            ask_windows(self.pid, "GetProcessTimes", times, *parts)
+            return (times[2] + times[3]) / 1e7
         text = subprocess.check_output(["ps", "-o", "time=", "-p", str(self.pid)], text=True)
         seconds = 0.0
         for part in text.strip().split(":"):
@@ -260,6 +296,10 @@ class Image:
 
     def memory(self):
         """What the VM holds in memory, in MiB."""
+        if WINDOWS:
+            # The structure PROCESS_MEMORY_COUNTERS: WorkingSetSize is at 16.
+            counters = (ctypes.c_uint64 * 9)(72)
+            return ask_windows(self.pid, "K32GetProcessMemoryInfo", counters, 72)[2] / 2**20
         text = subprocess.check_output(["ps", "-o", "rss=", "-p", str(self.pid)], text=True)
         return int(text) / 1024
 
@@ -279,7 +319,10 @@ class Image:
             if self.pid:
                 self.describe()
             try:
-                os.killpg(self.process.pid, signal.SIGKILL)
+                if WINDOWS:
+                    subprocess.run(["taskkill", "/t", "/f", "/pid", str(self.process.pid)], capture_output=True)
+                else:
+                    os.killpg(self.process.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 # They ended meanwhile. macOS refuses the signal to a process
                 # that ended and that nobody waited for yet.
@@ -291,8 +334,9 @@ class Image:
     def describe(self):
         """Tell an image that is stuck from one that works or that waits. At
         SIGUSR1, the VM writes the stacks of all processes of the image. On
-        macOS, this can end a VM that is inside ONNX Runtime, so it comes last."""
-        now, beats = time.monotonic(), len(self.beats)
+        macOS, this can end a VM that is inside ONNX Runtime, so it comes last.
+        Windows has no such signal."""
+        now, beats = time.perf_counter(), len(self.beats)
         for asked, do, what in self.asked[-3:]:
             print(f"Request {now - asked:.1f} s ago: {do} {what}", file=sys.stderr)
         last = f", the last one {now - self.beats[-1]:.1f} s ago" if beats else ""
@@ -303,6 +347,8 @@ class Image:
             time.sleep(1)
             used = self.processor_time() - used
             print(f"In one more second: {len(self.beats) - beats} heartbeats, {used:.2f} s of processor time", file=sys.stderr)
+            if WINDOWS:
+                return
             os.kill(self.pid, signal.SIGUSR1)
             time.sleep(1)
             if self.process.poll() is not None:
@@ -322,7 +368,7 @@ def watch(image, way, path, steps):
     # Only the runtime can use so much. A frozen image needs no more proof, but
     # it is watched in the same way.
     while (busy := image.processor_time() - used) < 0.3:
-        check(time.monotonic() < start + LIMIT, "the runtime does not work")
+        check(time.perf_counter() < start + LIMIT, "the runtime does not work")
         time.sleep(0.02)
     asked = image.ask("ping")
     end, event = image.answer(run)
@@ -427,10 +473,10 @@ def python_cancel(path, steps, after):
     of = session(path)
     options = ort.RunOptions()
     inputs = feeds(of, product(steps))
-    asked = [time.monotonic()]
+    asked = [time.perf_counter()]
 
     def terminate():
-        asked[0] = time.monotonic()
+        asked[0] = time.perf_counter()
         options.terminate = True
 
     if after is None:
@@ -440,7 +486,7 @@ def python_cancel(path, steps, after):
     try:
         of.run(None, inputs, options)
     except Exception as error:
-        took = time.monotonic() - asked[0]
+        took = time.perf_counter() - asked[0]
         message = str(error).strip().splitlines()[0]
     else:
         raise SystemExit("FAILED: Python was not interrupted")
@@ -454,9 +500,9 @@ def check_cancels(image, models, steps):
     print(f"\n## Cancelling the same run of {steps} steps\n")
     print("| Where | What | Ended after | What it says |\n| --- | --- | --- | --- |")
 
-    start = time.monotonic()
+    start = time.perf_counter()
     python_answer(path, product(steps))
-    full = time.monotonic() - start
+    full = time.perf_counter() - start
     print(f"| Python | to its end | {full:.2f} s | |")
     for what, after in (("marked before the start", None), ("cancelled after 0.5 s", 0.5)):
         took, message, again = python_cancel(path, steps, after)
@@ -515,6 +561,55 @@ def check_memory(image, models):
         check(seen[-1] - seen[2] < 30, f"{name}: the memory grows")
 
 
+def write_large_model(path, layers=8, side=4096):
+    """Matrices of 64 MiB each. A row of numbers is multiplied by all of them."""
+    random = np.random.default_rng(1)
+    names = ["x", *(f"h{index}" for index in range(1, layers)), "y"]
+    weights = [
+        # The products stay near the numbers of the row.
+        helper.make_tensor(f"w{index}", TensorProto.FLOAT, [side, side], (random.random((side, side), np.float32) * (2 / side)).tobytes(), raw=True)
+        for index in range(layers)
+    ]
+    row = [1, side]
+    graph = helper.make_graph(
+        [helper.make_node("MatMul", [names[index], f"w{index}"], [names[index + 1]]) for index in range(layers)],
+        "large",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, row)],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, row)],
+        initializer=weights,
+    )
+    made = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10)
+    path.write_bytes(made.SerializeToString())
+
+
+def check_opening(image, path):
+    write_large_model(path)
+    print(f"\n## Opening a model of {path.stat().st_size / 2**20:.0f} MiB\n")
+    print("A process of the image ticks every 10 ms.\n")
+    print("| Way | Opening | Time | Ticks | Latest tick | Longest gap between heartbeats |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    for way in ("inTheImage", "onFile:"):
+        for number in range(1, 4):
+            image.ask("open", way=way, model=str(path))
+            start, _ = image.expect("opening")
+            end, event = image.expect("opened")
+            beats = [each for each in list(image.beats) if start <= each <= end]
+            gap = max(after - before for before, after in zip([start, *beats], [*beats, end]))
+            late = max(event["late"])
+            name = "in the thread of the image" if way == "inTheImage" else f"`{way}`"
+            print(f"| {name} | {number} | {event['seconds']:.2f} s | {len(event['late'])} | {late:.0f} ms late | {gap * 1000:.0f} ms |")
+            if way == "onFile:":
+                check(late <= LATE, f"a process was {late:.0f} ms late while a model opened")
+            else:
+                # Otherwise the ticks would show nothing.
+                check(late >= event["seconds"] * 500, "the thread of the image was not busy")
+    inputs = {"x": [[1] * 4096]}
+    run = image.run("runAsync:", path, inputs)
+    _, event = image.answer(run)
+    check(same(event["outputs"], python_answer(path, inputs)), "the large model answers something else than Python")
+    print("\nIt answers the same as in Python.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("vm")
@@ -537,6 +632,7 @@ def main():
                 check_lifetimes(image, models)
                 check_cancels(image, models, steps)
                 check_memory(image, models)
+                check_opening(image, pathlib.Path(directory) / "large.onnx")
             image.quit()
         except BaseException:
             image.stop()

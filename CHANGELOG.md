@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Open a model in the background. `onFile:`, `onBytes:` and `reopen` stop only the
+  process that sends them, and no longer the whole image. `onFileAsync:` and
+  `onBytesAsync:` answer an [`ORTOpening`](docs/background-openings.md), which can be waited
+  for and cancelled. A save or the end of the image cancels the openings first.
+- A session keeps a copy of the `ORTSessionOptions` that it is opened with. The object can be
+  changed for the next model at once.
+- Work on Windows x64. The tests, the operator cases and the other checks run there in the
+  continuous integration, on every version of Pharo.
+- On Windows, load ONNX Runtime from the file of the user, and never the older one of the
+  system. The libraries that it needs are not searched in `PATH`. An error says when the
+  Visual C++ Redistributable is missing.
+- On Windows, refuse a library whose file is cut short or damaged, before it is loaded.
+- `ORTDownloader` keeps the files that have the right bytes already, and says when a
+  library that is in use cannot be replaced.
+- Repair the runs in the background after `ORTRuntime reset`: they could fail for ever,
+  because they got the native thread of the runtime of before.
 - Read and run sparse matrices in COO, CSR and block sparse storage. See the
   [kernel limits](docs/sparse.md) and the feature scoring example.
 - [Bind CPU inputs and outputs](docs/binding.md), refill native buffers and
