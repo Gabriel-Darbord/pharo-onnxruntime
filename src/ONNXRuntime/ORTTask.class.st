@@ -133,7 +133,7 @@ ORTTask >> description [
 	^ self subclassResponsibility
 ]
 
-{ #category : 'operations' }
+{ #category : 'cancelling' }
 ORTTask >> discard [
 	"Give up the work, and release what it made."
 

@@ -113,7 +113,8 @@ ORTSession
 | `interOpThreads:` | how many operators can run at the same time; with more than one, the parallel mode of ONNX Runtime is used |
 | `optimizationLevel:` | `#none`, `#basic`, `#extended`, `#layout` or `#all`: each one adds to the one before |
 
-What you do not set is left to ONNX Runtime.
+What you do not set is left to ONNX Runtime. A session keeps a copy of the options, which
+`reopen` uses too: a later change of the object that you gave does not reach it.
 
 ## Errors
 

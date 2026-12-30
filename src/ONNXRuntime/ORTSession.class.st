@@ -39,7 +39,7 @@ Once I am closed, running me signals an ORTClosedError, and so does closing me a
 Instance variables:
 - handle: the ORTHandle of my native session
 - file: where the model is, or nil when it came from bytes
-- options: an ORTSessionOptions
+- options: a copy of the ORTSessionOptions that were given
 - inputs, outputs: arrays of ORTValueInfo, in the order of the model
 - inputsWithDefault: the same for the inputs that a run may leave out
 "
@@ -175,6 +175,16 @@ ORTSession >> closeAfter: aBlock [
 ORTSession >> closeIfOpen [
 
 	handle releaseIfOpen
+]
+
+{ #category : 'private - opening' }
+ORTSession >> copyOfOptions: anORTSessionOptions [
+	"Whoever gave me the options can change them and open another model with them. Mine stay as they were, also for #reopen."
+
+	(anORTSessionOptions isKindOf: ORTSessionOptions) ifFalse: [
+			ORTError signal:
+				('The options of a session must be an ORTSessionOptions, not {1}.' format: { (anORTSessionOptions printStringLimitedTo: 100) }) ].
+	^ anORTSessionOptions copy
 ]
 
 { #category : 'running' }
@@ -324,7 +334,7 @@ ORTSession >> openBytes: aByteArray options: anORTSessionOptions [
 
 	(aByteArray isMemberOf: ByteArray) ifFalse: [
 		ORTError signal: ('The bytes of a model must be a ByteArray, not {1}.' format: { (aByteArray printStringLimitedTo: 100) }) ].
-	options := anORTSessionOptions.
+	options := self copyOfOptions: anORTSessionOptions.
 	^ self
 		  openWith: 'CreateSessionFromArray'
 		  source: {
@@ -345,7 +355,7 @@ ORTSession >> openFile [
 ORTSession >> openFile: aFileReference options: anORTSessionOptions [
 
 	file := aFileReference.
-	options := anORTSessionOptions.
+	options := self copyOfOptions: anORTSessionOptions.
 	^ self openFile
 ]
 
@@ -374,6 +384,7 @@ ORTSession >> openedAt: anORTHandle with: infos [
 
 { #category : 'accessing' }
 ORTSession >> options [
+	"What I was opened with. It is a copy of what was given."
 
 	^ options
 ]

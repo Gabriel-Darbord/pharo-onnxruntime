@@ -6,6 +6,8 @@
   process that sends them, and no longer the whole image. `onFileAsync:` and
   `onBytesAsync:` answer an [`ORTOpening`](docs/background-openings.md), which can be waited
   for and cancelled. A save or the end of the image cancels the openings first.
+- A session keeps a copy of the `ORTSessionOptions` that it is opened with. The object can be
+  changed for the next model at once.
 - Work on Windows x64. The tests, the operator cases and the other checks run there in the
   continuous integration, on every version of Pharo.
 - On Windows, load ONNX Runtime from the file of the user, and never the older one of the

@@ -59,6 +59,8 @@ What was made until then is released before the opening ends.
 
 - **The bytes of `onBytesAsync:` are not copied**, because a model can be large. Do not
   change them before the end.
+- The options are copied when you send the message. You can change the object and open
+  another model with it at once.
 - The file must stay where it is until the end.
 - You can forget the opening. It goes on to its end, and then the garbage collector
   releases the session. Use `discard` when you know that you do not need it.

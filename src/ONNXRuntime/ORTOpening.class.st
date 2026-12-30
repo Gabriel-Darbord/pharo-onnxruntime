@@ -14,6 +14,7 @@ ORTSession class>>onFile: and the messages like it wait for me too. The process 
 
 Instance variables:
 - session: the ORTSession, which is closed until I end well
+- settings: a copy of the ORTSessionOptions, as they were when I was made
 - functionName: the function of the C API that opens the model
 - source: the arguments that say where the model is
 - result: where the function writes the address of the native session
@@ -28,7 +29,8 @@ Class {
 		'functionName',
 		'source',
 		'result',
-		'handle'
+		'handle',
+		'settings'
 	],
 	#category : 'ONNXRuntime-Sessions',
 	#package : 'ONNXRuntime',
@@ -50,7 +52,7 @@ ORTOpening >> convert [
 { #category : 'private - running' }
 ORTOpening >> createOptions [
 
-	^ session options createIn: queue runtime
+	^ settings createIn: queue runtime
 ]
 
 { #category : 'accessing' }
@@ -133,8 +135,10 @@ ORTOpening >> optionsReleaser [
 
 { #category : 'initialization' }
 ORTOpening >> session: anORTSession function: aName source: arguments runtime: aRuntime [
+	"The options are read when my turn comes. Somebody can change them before, so I have a copy."
 
 	session := anORTSession.
+	settings := anORTSession options copy.
 	functionName := aName.
 	source := arguments.
 	queue := aRuntime openingQueue.

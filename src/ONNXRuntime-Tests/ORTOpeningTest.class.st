@@ -239,7 +239,7 @@ ORTOpeningTest >> testFile [
 			opening wait closeAfter: [ :session |
 					self assert: opening state equals: #completed.
 					self assert: session file equals: file.
-					self assert: session options identicalTo: options.
+					self assert: session options optimizationLevel equals: #none.
 					self assertWorks: session ] ]
 ]
 
@@ -276,6 +276,47 @@ ORTOpeningTest >> testOpeningOfAnotherProcess [
 	ORTRunQueue startUp: true.
 	self assertEmpty: ORTRunQueue busyQueues.
 	self assert: ((self assertCancelled: opening) messageText includesSubstring: 'started again')
+]
+
+{ #category : 'tests - options' }
+ORTOpeningTest >> testOptionsAreReadAtOnce [
+	"One object with options can serve for several models, and change between them. An opening that waits for its turn uses what the object said when the message was sent. Without a level, the library is not told one."
+
+	| ledger |
+	ledger := ORTLedgerTable watch: [
+			          | options first second |
+			          options := ORTSessionOptions new.
+			          first := self slowOpening.
+			          second := ORTSession onBytesAsync: ORTTestModels arithmetic options: options.
+			          options optimizationLevel: #all.
+			          self assert: second state equals: #queued.
+			          first wait close.
+			          second wait closeAfter: [ :session |
+					          self assert: session options optimizationLevel isNil.
+					          self assertWorks: session ] ].
+	self assert: (ledger calls occurrencesOf: 'CreateSessionOptions') equals: 2.
+	self deny: (ledger calls includes: 'SetSessionGraphOptimizationLevel')
+]
+
+{ #category : 'tests - options' }
+ORTOpeningTest >> testOptionsOfASessionThatIsOpenedAgain [
+	"The session is there already, so that another process can change its options while it waits for its turn."
+
+	self withModelFile: [ :file |
+			| ledger |
+			ledger := ORTLedgerTable watch: [
+					          | session first done |
+					          session := ORTSession onFile: file.
+					          first := self slowOpening.
+					          done := Semaphore new.
+					          [ [ session reopen ] ensure: [ done signal ] ] forkAt: Processor activePriority + 1.
+					          self assert: queue unfinishedRuns size equals: 2.
+					          session options optimizationLevel: #all.
+					          first wait close.
+					          self deny: (done waitTimeoutSeconds: 10).
+					          self assertWorks: session.
+					          session close ].
+			self deny: (ledger calls includes: 'SetSessionGraphOptimizationLevel') ]
 ]
 
 { #category : 'tests - opening' }
@@ -486,4 +527,23 @@ ORTOpeningTest >> testTimeout [
 		whoseDescriptionIncludes: 'opening of the model'
 		description: 'It says what goes on'.
 	(opening waitAtMost: 1 minute) close
+]
+
+{ #category : 'tests - options' }
+ORTOpeningTest >> testWrongOptions [
+	"The process that sends the message gets the error, and nothing is in the queue."
+
+	self withModelFile: [ :file |
+			#( nil #all ) do: [ :each |
+					self
+						should: [ ORTSession onFileAsync: file options: each ]
+						raise: ORTError
+						whoseDescriptionIncludes: 'must be an ORTSessionOptions, not ' , each printString
+						description: 'It says what is wrong'.
+					self
+						should: [ ORTSession onBytesAsync: ORTTestModels arithmetic options: each ]
+						raise: ORTError
+						whoseDescriptionIncludes: 'must be an ORTSessionOptions, not ' , each printString
+						description: 'It says what is wrong' ].
+			self assertEmpty: queue unfinishedRuns ]
 ]
