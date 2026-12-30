@@ -54,10 +54,11 @@ ORTTestCase >> isOnContinuousIntegration [
 
 { #category : 'running' }
 ORTTestCase >> linesOf: aProgram arguments: arguments [
-	"What a C program prints, compiled with the header of the release. The test is skipped when there is no C compiler."
+	"What a C program prints, compiled with the header of the release. The test is skipped when there is no C compiler. The first start of the one of Visual Studio can take longer than a test may."
 
 	| headers compile directory source output |
 	headers := self needHeaders.
+	self timeLimit: 2 minutes.
 	compile := self needCompiler.
 	directory := FileLocator temp asFileReference / UUID new asString.
 	directory createDirectory.

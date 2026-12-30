@@ -263,6 +263,8 @@ ORTOpeningTest >> testOpeningOfAnotherProcess [
 	| runtime opening |
 	runtime := ORTRuntime new.
 	runtime instVarNamed: #workingSession put: Object new.
+	"The queue has the priority of the runs here, which is below the one of the test. So the opening does not begin before the start of the image."
+	runtime openingQueue beForRuns.
 	opening := ORTOpening new
 		           session: ORTSession new
 		           function: 'CreateSession'
