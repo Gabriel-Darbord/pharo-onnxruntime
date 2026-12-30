@@ -66,7 +66,7 @@ ORTFunctionTableTest >> testHeaderIsTheOneOfTheDeclarations [
 	| header |
 	header := self needHeaders / 'onnxruntime_c_api.h'.
 	self
-		assert: (SHA256 hashMessage: (header binaryReadStreamDo: [ :stream | stream upToEnd ])) hex
+		assert: (ORTHeaderReader digestOf: (header binaryReadStreamDo: [ :stream | stream upToEnd ]))
 		equals: ORTApiDeclarations headerDigest
 ]
 

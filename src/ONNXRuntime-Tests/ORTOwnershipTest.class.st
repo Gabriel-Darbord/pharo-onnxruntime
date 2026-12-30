@@ -193,7 +193,6 @@ ORTOwnershipTest >> testMemoryDoesNotGrow [
 
 	| memory values turn before |
 	self timeLimit: 5 minutes.
-	OSPlatform current isWindows ifTrue: [ ^ self skip: 'The memory of a process is not read on Windows' ].
 	memory := ORTProcessMemory new.
 	values := ByteArray new: 1024 * 1024.
 	turn := [

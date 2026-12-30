@@ -22,6 +22,13 @@ Class {
 	#package : 'ONNXRuntime-Development'
 }
 
+{ #category : 'accessing' }
+ORTHeaderReader class >> digestOf: bytes [
+	"The SHA-256 of a header, in hexadecimal. The archives for Windows end the lines of the same header with CR LF, so I leave the CR out."
+
+	^ (SHA256 hashMessage: (bytes copyWithout: Character cr asInteger)) hex
+]
+
 { #category : 'instance creation' }
 ORTHeaderReader class >> readDirectory: aDirectory [
 	"Read the two headers that declare the function table and the error codes."
@@ -30,7 +37,7 @@ ORTHeaderReader class >> readDirectory: aDirectory [
 	header := aDirectory / 'onnxruntime_c_api.h' binaryReadStreamDo: [ :stream | stream upToEnd ].
 	^ self new
 		  read: header utf8Decoded , (aDirectory / 'onnxruntime_error_code.h') contents;
-		  digest: (SHA256 hashMessage: header) hex;
+		  digest: (self digestOf: header);
 		  yourself
 ]
 

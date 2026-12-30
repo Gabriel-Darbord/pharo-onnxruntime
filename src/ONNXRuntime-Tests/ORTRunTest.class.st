@@ -491,13 +491,13 @@ ORTRunTest >> testLongResultStopsNobody [
 			looks := locked := 0.
 			run := session evaluateAsync: {
 					       ('steps' -> 0).
-					       ('x' -> (Array new: 1500 withAll: (Array new: 1500 withAll: 0.5))) }.
+					       ('x' -> (Array new: 2500 withAll: (Array new: 2500 withAll: 0.5))) }.
 			[ run isFinished or: [ (run instVarNamed: #values) isNotNil ] ] whileFalse: [ 1 milliSecond wait ].
 			[ run isFinished ] whileFalse: [
 					looks := looks + 1.
 					mutex tryEnterCritical: [ ] ifLocked: [ locked := locked + 1 ].
 					1 milliSecond wait ].
-			self assert: (run wait at: 'y') size equals: 1500.
+			self assert: (run wait at: 'y') size equals: 2500.
 			self assert: looks > 10.
 			self assert: locked * 4 < looks ]
 ]

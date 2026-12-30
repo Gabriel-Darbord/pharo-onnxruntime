@@ -229,10 +229,12 @@ ORTSessionTest >> testMetadata [
 { #category : 'tests - model' }
 ORTSessionTest >> testMissingFile [
 
+	| file |
+	file := '/no/such/model.onnx' asFileReference.
 	self
-		should: [ ORTSession onFile: '/no/such/model.onnx' ]
+		should: [ ORTSession onFile: file ]
 		raise: ORTStatusError
-		whoseDescriptionIncludes: '/no/such/model.onnx'
+		whoseDescriptionIncludes: file fullName
 		description: 'It names the file'
 ]
 

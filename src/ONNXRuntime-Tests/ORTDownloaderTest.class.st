@@ -15,6 +15,12 @@ Class {
 	#tag : 'Native'
 }
 
+{ #category : 'private' }
+ORTDownloaderTest >> bytesOf: aFile [
+
+	^ aFile binaryReadStreamDo: [ :stream | stream upToEnd ]
+]
+
 { #category : 'running' }
 ORTDownloaderTest >> setUp [
 
@@ -58,6 +64,42 @@ ORTDownloaderTest >> testEachArchiveHasAnAddressAndAChecksum [
 				              yourself.
 			self assert: (downloader url includesSubstring: '/v1.32.0/onnxruntime-').
 			self assert: downloader checksum size equals: 64 ]
+]
+
+{ #category : 'tests' }
+ORTDownloaderTest >> testInstallingAgainWhileTheFileIsUsed [
+	"The same bytes are not written again. Windows does not let anybody replace a file that is used, and the other systems do."
+
+	| file downloader |
+	file := FileLocator temp asFileReference / UUID new asString / 'library'.
+	downloader := ORTDownloader new.
+	[
+		downloader write: #[ 1 2 3 ] to: file.
+		file binaryReadStreamDo: [ :stream |
+				downloader write: #[ 1 2 3 ] to: file.
+				OSPlatform current isWindows
+					ifFalse: [ downloader write: #[ 1 2 4 ] to: file ]
+					ifTrue: [
+							self
+								should: [ downloader write: #[ 1 2 4 ] to: file ]
+								raise: ORTLibraryError
+								whoseDescriptionIncludes: 'cannot be replaced'
+								description: 'It says why' ].
+				self assert: file parent children size equals: 1 ].
+		downloader write: #[ 1 2 4 ] to: file.
+		self assert: (self bytesOf: file) equals: #[ 1 2 4 ] ] ensure: [ file parent ensureDeleteAll ]
+]
+
+{ #category : 'tests' }
+ORTDownloaderTest >> testReplacing [
+
+	| file downloader |
+	file := directory / 'library'.
+	downloader := ORTDownloader new.
+	#( #[ 1 2 3 ] #[ 1 2 4 ] #[ 1 ] ) do: [ :bytes |
+			downloader write: bytes to: file.
+			self assert: (self bytesOf: file) equals: bytes.
+			self assert: file parent children size equals: 1 ]
 ]
 
 { #category : 'tests' }

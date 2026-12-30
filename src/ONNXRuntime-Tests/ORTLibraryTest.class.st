@@ -193,8 +193,10 @@ ORTLibraryTest >> testMissingPathOfTheEnvironmentVariable [
 	ORTLibrary path: nil.
 	OSEnvironment current at: ORTLibrary variableName put: '/no/such/library'.
 	self should: [ ORTLibrary find ] raise: ORTLibraryNotFoundError withExceptionDo: [ :error |
-			#( '/no/such/library' 'ONNXRUNTIME_LIBRARY' 'ORTDownloader new download' ) do: [ :part |
-				self assert: (error messageText includesSubstring: part) ] ]
+			{
+				'/no/such/library' asFileReference fullName.
+				'ONNXRUNTIME_LIBRARY'.
+				'ORTDownloader new download' } do: [ :part | self assert: (error messageText includesSubstring: part) ] ]
 ]
 
 { #category : 'tests' }
@@ -202,8 +204,10 @@ ORTLibraryTest >> testMissingPathSaysWhatToDo [
 
 	ORTLibrary path: '/no/such/library'.
 	self should: [ ORTLibrary find ] raise: ORTLibraryNotFoundError withExceptionDo: [ :error |
-			#( '/no/such/library' 'ORTLibrary path:' 'ORTDownloader new download' ) do: [ :part |
-				self assert: (error messageText includesSubstring: part) ] ]
+			{
+				'/no/such/library' asFileReference fullName.
+				'ORTLibrary path:'.
+				'ORTDownloader new download' } do: [ :part | self assert: (error messageText includesSubstring: part) ] ]
 ]
 
 { #category : 'tests' }

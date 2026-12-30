@@ -32,24 +32,37 @@ ORTTestCase >> isOnContinuousIntegration [
 ORTTestCase >> linesOf: aProgram arguments: arguments [
 	"What a C program prints, compiled with the header of the release. The test is skipped when there is no C compiler."
 
-	| headers directory source output |
+	| headers compile directory source output |
 	headers := self needHeaders.
-	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
+	compile := self needCompiler.
 	directory := FileLocator temp asFileReference / UUID new asString.
 	directory createDirectory.
 	^ [
 		  source := directory / 'program.c'.
 		  output := directory / 'output.txt'.
 		  source writeStreamDo: [ :stream | stream nextPutAll: (aProgram withLineEndings: String lf) ].
+		  self assert: (LibC runCommand: (compile value: headers value: directory)) equals: 0.
 		  self
-			  assert: (LibC runCommand: ('cc -I ''{1}'' -o ''{2}/program'' ''{3}'' -ldl && ''{2}/program'' {4} > ''{5}''' format: {
-							    headers fullName.
+			  assert: (LibC runCommand: ('cd "{1}" && {2} {3} > output.txt' format: {
 							    directory fullName.
-							    source fullName.
-							    (' ' join: (arguments collect: [ :each | '''{1}''' format: { each } ])).
-							    output fullName }))
+							    (OSPlatform current isWindows
+								     ifTrue: [ '.\program.exe' ]
+								     ifFalse: [ './program' ]).
+							    (' ' join: (arguments collect: [ :each | '"{1}"' format: { each } ])) }))
 			  equals: 0.
 		  output contents lines ] ensure: [ directory ensureDeleteAll ]
+]
+
+{ #category : 'running' }
+ORTTestCase >> needCompiler [
+	"A block that answers the command that compiles program.c, for the directory of the headers and the one of the program. The test is skipped when there is no C compiler."
+
+	OSPlatform current isWindows ifTrue: [ ^ self needWindowsCompiler ].
+	(LibC runCommand: 'cc --version > /dev/null 2>&1') = 0 ifFalse: [ self skipFor: 'There is no C compiler' ].
+	^ [ :headers :directory |
+		  'cd "{1}" && cc -I "{2}" -o program program.c -ldl' format: {
+				  directory fullName.
+				  headers fullName } ]
 ]
 
 { #category : 'running' }
@@ -87,6 +100,23 @@ ORTTestCase >> needRepositoryFile: aPath [
 		  detect: [ :each | (each / aPath) exists ]
 		  ifFound: [ :directory | directory / aPath ]
 		  ifNone: [ self skipFor: 'No checkout of the repository holds ' , aPath ]
+]
+
+{ #category : 'private' }
+ORTTestCase >> needWindowsCompiler [
+	"The compiler of Visual Studio works only after a script has set its environment. The installer of Visual Studio has a program that finds the script."
+
+	| programs script |
+	programs := OSEnvironment current at: 'ProgramFiles(x86)' ifAbsent: [ 'C:\Program Files (x86)' ].
+	script := (LibC resultOfCommand: ('cd /d "{1}\\Microsoft Visual Studio\\Installer" 2>nul && {2}' format: {
+				            programs.
+				            '.\vswhere.exe -latest -products * -find VC\Auxiliary\Build\vcvars64.bat' })) lines.
+	script ifEmpty: [ self skipFor: 'There is no C compiler of Visual Studio' ].
+	^ [ :headers :directory |
+		  'cd /d "{1}" && call "{2}" >nul && cl /nologo /I "{3}" program.c >compiler.txt' format: {
+				  directory fullName.
+				  script first.
+				  headers fullName } ]
 ]
 
 { #category : 'running' }

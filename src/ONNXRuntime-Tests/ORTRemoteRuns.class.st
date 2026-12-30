@@ -143,6 +143,15 @@ ORTRemoteRuns >> ping: aDictionary [
 	self send: #pong
 ]
 
+{ #category : 'private' }
+ORTRemoteRuns >> processId [
+	"LibC has no such function on Windows."
+
+	^ OSPlatform current isWindows
+		  ifTrue: [ self windowsProcessId ]
+		  ifFalse: [ LibC uniqueInstance getpid ]
+]
+
 { #category : 'requests' }
 ORTRemoteRuns >> repeat: aDictionary [
 
@@ -213,7 +222,7 @@ ORTRemoteRuns >> serve [
 	stream
 		autoFlush: false;
 		shouldSignal: false.
-	self send: #ready with: { (#pid -> LibC uniqueInstance getpid) } asDictionary.
+	self send: #ready with: { (#pid -> self processId) } asDictionary.
 	heart := [
 		         [
 			         self send: #beat.
@@ -254,6 +263,12 @@ ORTRemoteRuns >> watch: aRun of: aDictionary [
 		aRun awaitEnd.
 		self send: #ended for: aDictionary.
 		self write: (self endOf: aRun) for: aDictionary ] forkAt: Processor userSchedulingPriority
+]
+
+{ #category : 'private' }
+ORTRemoteRuns >> windowsProcessId [
+
+	^ self ffiCall: #( uint32 GetCurrentProcessId #(  ) ) module: 'kernel32.dll'
 ]
 
 { #category : 'private' }
