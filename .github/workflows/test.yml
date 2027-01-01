@@ -54,7 +54,7 @@ jobs:
         run: uv run --locked --script scripts/operator_cases.py "$ONNXRUNTIME_CASES"
       - name: Compare sparse matrices and CPU binding with pinned Python
         run: uv run --locked --script scripts/sparse_reference.py "$ONNXRUNTIME_REFERENCES"
-      - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
+      - uses: hpi-swa/setup-smalltalkCI@3694f9e08b2469f24becbb56f5e2594c0bd326d2 # 1.6.5
         if: inputs.system == 'Linux'
         with:
           smalltalk-image: ${{ inputs.smalltalk }}
